@@ -67,6 +67,39 @@ class ThemeTests(unittest.TestCase):
                 self.assertEqual(len(bg), 5)
 
 
+class SpreadTests(unittest.TestCase):
+    def test_farthest_spot_inside_bounds(self):
+        import random
+
+        random.seed(1)
+        x, y = mycelium.farthest_spot([], 80, 48)
+        self.assertTrue(0 <= x < 80)
+        self.assertTrue(0 <= y < 48)
+
+    def test_farthest_spot_stays_away_from_sites(self):
+        import random
+
+        random.seed(2)
+        sites = [(5.0, 5.0), (75.0, 43.0), (5.0, 43.0), (75.0, 5.0)]
+        x, y = mycelium.farthest_spot(sites, 80, 48)
+        nearest = min((x - sx) ** 2 + (y - sy) ** 2 for sx, sy in sites) ** 0.5
+        self.assertGreater(nearest, 12.0)
+
+    def test_farthest_spot_respects_margins(self):
+        import random
+
+        random.seed(3)
+        x, y = mycelium.farthest_spot([(1.0, 1.0)], 40, 20, margin=4.0)
+        self.assertGreaterEqual(x, 4.0)
+        self.assertGreaterEqual(y, 4.0)
+        self.assertLessEqual(x, 36.0)
+        self.assertLessEqual(y, 16.0)
+
+    def test_tips_default_to_one_colony(self):
+        tip = mycelium.Tip(10, 10, 0.0)
+        self.assertEqual(tip.colony, 0)
+
+
 class CliTests(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run(

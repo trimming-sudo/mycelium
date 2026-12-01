@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mycelium — living fungal network, fruiting bodies & bioluminescent pulses."""
 
-__version__ = "2.2.0"
+__version__ = "2.3.0"
 
 import argparse
 import math
@@ -140,16 +140,41 @@ def build_luts(theme):
     return fg, bg
 
 
-class Tip:
-    __slots__ = ("x", "y", "angle", "speed", "age", "branch_cd", "food", "pulse_cd")
+def farthest_spot(sites, w, h, tries=32, margin=3.0):
+    """Pick a point as far as possible from the existing colony sites.
 
-    def __init__(self, x, y, angle):
+    Several random candidates are scored by their distance to the nearest
+    colony.  Keeping the best one spreads new colonies across the whole
+    terminal instead of stacking them on top of each other.
+    """
+    if not sites:
+        return (
+            random.uniform(w * 0.15, w * 0.85),
+            random.uniform(h * 0.15, h * 0.85),
+        )
+    best = (w * 0.5, h * 0.5)
+    best_d = -1.0
+    x_hi, y_hi = max(margin, w - margin), max(margin, h - margin)
+    for _ in range(tries):
+        x = random.uniform(margin, x_hi)
+        y = random.uniform(margin, y_hi)
+        d = min((x - sx) ** 2 + (y - sy) ** 2 for sx, sy in sites)
+        if d > best_d:
+            best_d, best = d, (x, y)
+    return best
+
+
+class Tip:
+    __slots__ = ("x", "y", "angle", "speed", "age", "branch_cd", "food", "pulse_cd", "colony")
+
+    def __init__(self, x, y, angle, colony=0):
         self.x, self.y, self.angle = float(x), float(y), float(angle)
         self.speed = random.uniform(0.75, 1.25)
         self.age = 0
         self.branch_cd = random.randint(15, 35)
         self.food = None
         self.pulse_cd = 0.0
+        self.colony = colony
 
 
 class Pulse:
@@ -262,18 +287,34 @@ def main():
     field, hypha, tints, stamp = [], [], [], []
     prev_screen = []
     tips, nutrients, pulses, mushrooms, spores = [], [], [], [], []
+    colony_sites = {}
+    next_colony = 0
+    lure_nut = None
+    lure_until = 0.0
     sim_t, last_t, paused = 0.0, time.monotonic(), False
 
+    def tip_limit():
+        return max(12, min(48, (w * h) // 85))
+
+    def target_colonies():
+        return max(2, min(6, (w * h) // 900))
+
     def init_colony(cx=None, cy=None):
-        if cx is None:
-            cx = w * random.uniform(0.35, 0.65)
-        if cy is None:
-            cy = h * random.uniform(0.35, 0.65)
+        nonlocal next_colony
+        if cx is None or cy is None:
+            cx, cy = farthest_spot(list(colony_sites.values()), w, h)
         cx = max(2.0, min(w - 2.0, cx))
         cy = max(2.0, min(h - 2.0, cy))
-        n = random.randint(4, 7)
+        cid = next_colony
+        next_colony += 1
+        colony_sites[cid] = (cx, cy)
+        n = random.randint(3, 5)
         for i in range(n):
-            tips.append(Tip(cx, cy, (i / n) * math.tau + random.uniform(-0.3, 0.3)))
+            tips.append(Tip(cx, cy, (i / n) * math.tau + random.uniform(-0.3, 0.3), cid))
+
+    def seed_colonies():
+        while len(colony_sites) < target_colonies():
+            init_colony()
 
     def spawn_nutrient(nx=None, ny=None, val=180.0):
         if nx is None:
@@ -283,7 +324,10 @@ def main():
         nx = max(2.0, min(w - 2.0, nx))
         ny = max(2.0, min(h - 2.0, ny))
         if len(nutrients) < 24:
-            nutrients.append([float(nx), float(ny), float(val), float(val)])
+            nut = [float(nx), float(ny), float(val), float(val)]
+            nutrients.append(nut)
+            return nut
+        return None
 
     def reset_world():
         nonlocal field, hypha, tints, stamp, prev_screen
@@ -297,7 +341,8 @@ def main():
         pulses.clear()
         mushrooms.clear()
         spores.clear()
-        init_colony()
+        colony_sites.clear()
+        seed_colonies()
         for _ in range(max(4, min(10, (w * h) // 400))):
             spawn_nutrient()
 
@@ -335,6 +380,31 @@ def main():
     def fire_pulse(x, y):
         if len(pulses) < 40:
             pulses.append(Pulse(x, y))
+
+    def drop_food(x, y, val=240.0):
+        nonlocal lure_nut, lure_until
+        nut = spawn_nutrient(x, y, val=val)
+        if nut is None:
+            # Make room for the new meal, but never remove the current lure.
+            for i, n in enumerate(nutrients):
+                if n is not lure_nut:
+                    del nutrients[i]
+                    break
+            nut = spawn_nutrient(x, y, val=val)
+        if nut is None:
+            return
+        # Release everyone and rally the whole network on the new food.
+        for tip in tips:
+            tip.food = None
+        lure_nut, lure_until = nut, sim_t + 9.0
+        for _ in range(10):
+            splat(
+                x + random.uniform(-2, 2),
+                y + random.uniform(-2, 2),
+                220,
+                rad=2.5,
+                tint=4,
+            )
 
     mouse_re = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
     ansi_re = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
@@ -383,6 +453,8 @@ def main():
                 for sp in spores:
                     sp.x *= sx
                     sp.y *= sy
+                for cid, (site_x, site_y) in list(colony_sites.items()):
+                    colony_sites[cid] = (site_x * sx, site_y * sy)
                 pulses.clear()
                 if not tips:
                     reset_world()
@@ -412,6 +484,12 @@ def main():
                         if v:
                             hypha[i] = v - d if v > d else 0
 
+                if lure_nut is not None and (
+                    sim_t >= lure_until or not any(n is lure_nut for n in nutrients)
+                ):
+                    lure_nut = None
+                rallying = lure_nut is not None
+
                 next_tips = []
                 for tip in tips:
                     # --- feeding mode: sit on the nutrient and drain it
@@ -432,6 +510,8 @@ def main():
                                     if n is nut:
                                         del nutrients[i]
                                         break
+                                if nut is lure_nut:
+                                    lure_nut = None
                                 spawn_nutrient()
                                 if len(mushrooms) < max(4, w // 22):
                                     mushrooms.append(Mushroom(nut[0], nut[1]))
@@ -441,25 +521,33 @@ def main():
                             continue
 
                     ox, oy = tip.x, tip.y
-                    best_d2 = (w * 0.55) ** 2
-                    target_angle = None
-                    target_nut = None
-                    for nut in nutrients:
-                        d2 = (nut[0] - ox) ** 2 + (nut[1] - oy) ** 2
-                        if d2 < best_d2:
-                            best_d2 = d2
-                            target_angle = math.atan2(nut[1] - oy, nut[0] - ox)
-                            target_nut = nut
+                    rally = rallying and lure_nut is not None
+                    if rally:
+                        # A fresh meal: every tip abandons what it was doing
+                        # and sprints towards it, however far away it is.
+                        target_nut = lure_nut
+                        best_d2 = (lure_nut[0] - ox) ** 2 + (lure_nut[1] - oy) ** 2
+                        target_angle = math.atan2(lure_nut[1] - oy, lure_nut[0] - ox)
+                    else:
+                        best_d2 = (w * 0.55) ** 2
+                        target_angle = None
+                        target_nut = None
+                        for nut in nutrients:
+                            d2 = (nut[0] - ox) ** 2 + (nut[1] - oy) ** 2
+                            if d2 < best_d2:
+                                best_d2 = d2
+                                target_angle = math.atan2(nut[1] - oy, nut[0] - ox)
+                                target_nut = nut
 
                     # latch onto food when close enough
-                    if target_nut is not None and best_d2 < 9.0:
+                    if target_nut is not None and best_d2 < (25.0 if rally else 9.0):
                         tip.food = target_nut
                         next_tips.append(tip)
                         continue
 
                     if target_angle is not None:
                         da = (target_angle - tip.angle + math.pi) % math.tau - math.pi
-                        tip.angle += da * min(1.0, 3.4 * step)
+                        tip.angle += da * min(1.0, (6.0 if rally else 3.4) * step)
                     else:
                         tip.angle += math.sin(sim_t * 1.5 + tip.age * 0.12) * 0.08
                         tip.angle += random.uniform(-0.25, 0.25)
@@ -474,15 +562,24 @@ def main():
                     elif oy > h - margin:
                         tip.angle += (-math.pi * 0.5 - tip.angle) * 0.3
 
-                    spd = tip.speed * (1.2 if target_angle is not None else 0.95)
+                    if rally:
+                        spd = tip.speed * 2.3
+                    else:
+                        spd = tip.speed * (1.2 if target_angle is not None else 0.95)
                     nx = ox + math.cos(tip.angle) * spd * (step * 28.0)
                     ny = oy + math.sin(tip.angle) * spd * (step * 28.0)
                     if not (1.0 <= nx < w - 1.0 and 1.0 <= ny < h - 1.0):
                         continue
 
-                    # anastomosis: only onto hyphae older than FRESH seconds
+                    # anastomosis: only onto hyphae older than FRESH seconds.
+                    # Skipped while rallying so the rush is not cut short.
                     idx = int(ny) * w + int(nx)
-                    if tip.age > 18 and hypha[idx] > 95 and sim_t - stamp[idx] > FRESH:
+                    if (
+                        not rally
+                        and tip.age > 18
+                        and hypha[idx] > 95
+                        and sim_t - stamp[idx] > FRESH
+                    ):
                         grow_line(ox, oy, nx, ny)
                         fire_pulse(nx, ny)
                         if len(mushrooms) < max(3, w // 26) and random.random() < 0.28:
@@ -494,13 +591,18 @@ def main():
                     tip.age += 1
                     tip.branch_cd -= 1
 
-                    can_branch = (len(tips) + len(next_tips)) < max(12, min(48, (w * h) // 85))
+                    can_branch = (len(tips) + len(next_tips)) < tip_limit()
                     if can_branch and tip.branch_cd <= 0:
                         prob = 0.08 if target_angle is not None else 0.035
                         if random.random() < prob * sim_speed:
                             side = random.choice((-1.0, 1.0))
                             next_tips.append(
-                                Tip(nx, ny, tip.angle + side * random.uniform(0.55, 1.05))
+                                Tip(
+                                    nx,
+                                    ny,
+                                    tip.angle + side * random.uniform(0.55, 1.05),
+                                    tip.colony,
+                                )
                             )
                             tip.branch_cd = random.randint(22, 50)
 
@@ -509,7 +611,12 @@ def main():
                     next_tips.append(tip)
 
                 tips = next_tips
+                alive_colonies = {tip.colony for tip in tips}
+                for cid in [c for c in colony_sites if c not in alive_colonies]:
+                    del colony_sites[cid]
                 if not tips:
+                    seed_colonies()
+                elif len(colony_sites) < target_colonies() and len(tips) < tip_limit() // 2:
                     init_colony()
 
                 # --- pulses walk the hypha network
@@ -701,15 +808,7 @@ def main():
                     my = max(0, min(h - 1, (int(yb) - 1) * 2))
                     if act_b == b"M":
                         if btn == 0:
-                            spawn_nutrient(mx, my, val=240.0)
-                            for _ in range(8):
-                                splat(
-                                    mx + random.uniform(-2, 2),
-                                    my + random.uniform(-2, 2),
-                                    220,
-                                    rad=2.5,
-                                    tint=4,
-                                )
+                            drop_food(mx, my)
                         elif btn == 2:
                             init_colony(mx, my)
                         elif btn == 64:
@@ -724,7 +823,7 @@ def main():
                     elif ch in (ord("c"), ord("C"), ord(" ")):
                         set_theme(theme_idx + 1)
                     elif ch in (ord("f"), ord("F")):
-                        spawn_nutrient(
+                        drop_food(
                             random.uniform(w * 0.2, w * 0.8),
                             random.uniform(h * 0.2, h * 0.8),
                             val=220.0,

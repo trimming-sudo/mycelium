@@ -13,13 +13,15 @@ The old web slowly fades and a new colony takes over, so the picture never repea
 Made to be left running in a tmux pane or a tiling WM split, in the spirit of
 `cbonsai`, `pipes.sh` and `cmatrix`.
 
-## What's new in 2.2.0
+## What's new in 2.3.0
 
-- Four new themes: **Nord**, **Gruvbox**, **Dracula** and **Solarized**.
-- `--seed N` for reproducible colonies.
-- Theme names are now case-insensitive.
-- Pulses and spores run on simulation time, so `--fps` no longer changes their speed.
-- Cleaner shutdown when the terminal or pipe disappears.
+- **Colonies spread across the whole terminal.** Several colonies start at
+  once, each far from the others, and new ones germinate in empty regions
+  instead of piling up in the middle.
+- **Food calls the whole network.** Dropping food makes every tip abandon
+  whatever it was doing and sprint straight for it, however far away it is.
+- The rush lasts until the food is eaten or about nine seconds pass, then
+  normal foraging resumes.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history.
 
@@ -30,8 +32,9 @@ See [CHANGELOG.md](CHANGELOG.md) for the full history.
 - **Fusion.** A tip that runs into an already glowing strand stops there and fires a pulse of light back.
 - **Feeding.** A tip that reaches a nutrient drains it with a bright flash. When the food is gone, new food appears somewhere else.
 - **Mushrooms.** Fruiting bodies sprout where strands fuse or where food was eaten up. They grow a stem and a cap, then release spores that drift upward.
-- **Decay and rebirth.** Everything fades with time. When a colony dies out, a new spore germinates on its own.
-- **Mouse.** Click to drop food or to plant a new colony.
+- **Decay and rebirth.** Everything fades with time. When a colony dies out, new spores germinate in the empty parts of the screen.
+- **Spreading colonies.** Multiple colonies grow at once, seeded far apart so the web fills the terminal instead of crowding one spot.
+- **Mouse.** Left click drops food and rallies every tip to it; right click plants a new colony.
 - **11 color themes**, including Catppuccin, Tokyo Night, Nord, Gruvbox and Dracula.
 - **Reproducible runs.** `--seed N` replays the same colony.
 - **Transparent background.** Dark cells are left empty, so terminal opacity and blur show through.
@@ -117,10 +120,10 @@ mycelium --list            # print theme names
 
 | Key or mouse | Action |
 |---|---|
-| Left click | Drop food at the cursor |
+| Left click | Drop food at the cursor and rally every tip to it |
 | Right click | Plant a new colony at the cursor |
 | Mouse wheel | Previous or next theme |
-| `f` | Drop food at a random spot |
+| `f` | Drop food at a random spot and rally every tip to it |
 | `m` | Sprout a mushroom at a random spot |
 | `c` or `Space` | Next theme |
 | `n` or `r` | Start over with a fresh colony |
@@ -140,6 +143,10 @@ toward it, otherwise it wanders. Now and then a tip splits off a side branch. Wh
 steps onto a cell that is already bright, it stops there and sends a pulse of light back.
 When it gets close to food it drains it. Once the food is gone, a mushroom can grow on
 the spot and new food appears elsewhere.
+
+Several colonies are seeded far apart, and when one dies out a new one germinates in the
+emptiest region. Dropping food overrides all of that: every tip turns towards it and runs
+at more than twice its normal speed until the meal is gone.
 
 Only the cells that changed are redrawn, and dark cells keep the terminal's own background.
 
