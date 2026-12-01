@@ -13,6 +13,16 @@ The old web slowly fades and a new colony takes over, so the picture never repea
 Made to be left running in a tmux pane or a tiling WM split, in the spirit of
 `cbonsai`, `pipes.sh` and `cmatrix`.
 
+## What's new in 2.2.0
+
+- Four new themes: **Nord**, **Gruvbox**, **Dracula** and **Solarized**.
+- `--seed N` for reproducible colonies.
+- Theme names are now case-insensitive.
+- Pulses and spores run on simulation time, so `--fps` no longer changes their speed.
+- Cleaner shutdown when the terminal or pipe disappears.
+
+See [CHANGELOG.md](CHANGELOG.md) for the full history.
+
 ## Features
 
 - **Growth toward food.** Every tip steers toward the nearest nutrient in range and wanders when there is none.
@@ -22,7 +32,8 @@ Made to be left running in a tmux pane or a tiling WM split, in the spirit of
 - **Mushrooms.** Fruiting bodies sprout where strands fuse or where food was eaten up. They grow a stem and a cap, then release spores that drift upward.
 - **Decay and rebirth.** Everything fades with time. When a colony dies out, a new spore germinates on its own.
 - **Mouse.** Click to drop food or to plant a new colony.
-- **7 color themes**, including Catppuccin and Tokyo Night.
+- **11 color themes**, including Catppuccin, Tokyo Night, Nord, Gruvbox and Dracula.
+- **Reproducible runs.** `--seed N` replays the same colony.
 - **Transparent background.** Dark cells are left empty, so terminal opacity and blur show through.
 - **No dependencies.** One Python file, standard library only.
 
@@ -70,6 +81,7 @@ mycelium -t random         # random theme on every start
 mycelium -s 1.5            # grow faster
 mycelium --decay 0.5       # old strands stay longer, the web gets denser
 mycelium --fps 20          # lighter on the CPU
+mycelium --seed 42         # reproducible colony
 mycelium --no-mouse        # leave the mouse to the terminal
 mycelium --list            # print theme names
 ```
@@ -80,6 +92,7 @@ mycelium --list            # print theme names
 | `-s`, `--speed X` | `1.0` | Growth speed, from 0.2 to 3.0 |
 | `--decay X` | `1.0` | How fast old strands fade, from 0.2 to 3.0 |
 | `--fps N` | `28` | Target frame rate, from 10 to 60 |
+| `--seed N` | random | Seed for a reproducible colony |
 | `--no-mouse` | off | Do not capture the mouse |
 | `--list` | | Print theme names and exit |
 | `-v`, `--version` | | Print the version and exit |
@@ -95,6 +108,10 @@ mycelium --list            # print theme names
 | `tokyonight` | Tokyo Night, blue to teal |
 | `toxic` | acid green |
 | `crimson` | deep red |
+| `nord` | arctic blue and frost |
+| `gruvbox` | warm retro amber |
+| `dracula` | purple, pink and cyan |
+| `solarized` | Solarized Dark, blue and teal |
 
 ## Controls
 
@@ -147,6 +164,14 @@ Run the unit tests and CLI checks with:
 python3 -m unittest discover -v
 python3 mycelium.py --list
 python3 mycelium.py --version
+```
+
+Lint and formatting checks (CI runs these too):
+
+```bash
+python3 -m pip install ruff
+ruff check .
+ruff format --check .
 ```
 
 To check that the package installs and the `mycelium` entry point works:

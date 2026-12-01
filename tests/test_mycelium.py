@@ -59,6 +59,13 @@ class ThemeTests(unittest.TestCase):
                     self.assertEqual(len(color), 3)
                     self.assertTrue(all(0 <= channel <= 255 for channel in color))
 
+    def test_every_theme_builds_luts(self):
+        for name in mycelium.THEME_NAMES:
+            with self.subTest(theme=name):
+                fg, bg = mycelium.build_luts(mycelium.THEMES[name])
+                self.assertEqual(len(fg), 5)
+                self.assertEqual(len(bg), 5)
+
 
 class CliTests(unittest.TestCase):
     def run_cli(self, *args):
@@ -85,6 +92,17 @@ class CliTests(unittest.TestCase):
         result = self.run_cli("--theme", "definitely-not-a-theme")
         self.assertEqual(result.returncode, 1)
         self.assertIn("Unknown theme", result.stderr)
+
+    def test_seed_option(self):
+        result = self.run_cli("--seed", "42", "--list")
+        self.assertEqual(result.returncode, 0)
+
+    @unittest.skipUnless(os.name == "posix", "needs a POSIX terminal")
+    def test_theme_names_are_case_insensitive(self):
+        result = self.run_cli("--theme", "PANDORA")
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("Unknown theme", result.stderr)
+        self.assertIn("interactive terminal", result.stderr)
 
     @unittest.skipUnless(os.name == "posix", "needs a POSIX terminal")
     def test_refuses_non_tty(self):

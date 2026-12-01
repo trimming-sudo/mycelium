@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """mycelium — living fungal network, fruiting bodies & bioluminescent pulses."""
-__version__ = "2.1.0"
+
+__version__ = "2.2.0"
 
 import argparse
 import math
@@ -19,13 +20,83 @@ except ImportError:  # pragma: no cover - Windows has no termios
     termios = None
 
 THEMES = {
- "pandora":   dict(ramp=[(8,12,28),(14,52,95),(25,175,185),(85,245,225),(235,255,250)], pulse=(120,255,245), mush=((35,185,195),(145,255,240),(255,255,255)), spore=(135,255,235), food=(255,145,225)),
- "cordyceps": dict(ramp=[(22,10,8),(115,42,16),(225,115,28),(255,195,65),(255,250,215)], pulse=(255,225,120), mush=((225,95,25),(255,185,55),(255,245,210)), spore=(255,215,110), food=(255,75,95)),
- "amethyst":  dict(ramp=[(18,6,28),(85,18,120),(175,45,215),(235,125,255),(255,235,255)], pulse=(245,175,255), mush=((165,38,205),(235,115,255),(255,235,255)), spore=(235,155,255), food=(95,235,255)),
- "catppuccin":dict(ramp=[(30,30,46),(88,91,112),(137,180,250),(203,166,247),(245,224,220)], pulse=(203,166,247), mush=((137,180,250),(203,166,247),(245,194,231)), spore=(166,227,161), food=(249,226,175)),
- "tokyonight":dict(ramp=[(26,27,38),(65,72,104),(122,162,247),(115,218,202),(192,202,245)], pulse=(115,218,202), mush=((122,162,247),(187,154,247),(247,118,142)), spore=(125,207,255), food=(255,158,100)),
- "toxic":     dict(ramp=[(6,18,10),(16,75,32),(38,185,65),(135,255,115),(235,255,230)], pulse=(175,255,125), mush=((35,165,55),(125,255,95),(235,255,225)), spore=(145,255,115), food=(255,215,65)),
- "crimson":   dict(ramp=[(20,6,8),(95,16,24),(195,32,42),(255,95,95),(255,230,230)], pulse=(255,145,145), mush=((185,25,35),(255,85,85),(255,225,225)), spore=(255,125,125), food=(255,215,95)),
+    "pandora": dict(
+        ramp=[(8, 12, 28), (14, 52, 95), (25, 175, 185), (85, 245, 225), (235, 255, 250)],
+        pulse=(120, 255, 245),
+        mush=((35, 185, 195), (145, 255, 240), (255, 255, 255)),
+        spore=(135, 255, 235),
+        food=(255, 145, 225),
+    ),
+    "cordyceps": dict(
+        ramp=[(22, 10, 8), (115, 42, 16), (225, 115, 28), (255, 195, 65), (255, 250, 215)],
+        pulse=(255, 225, 120),
+        mush=((225, 95, 25), (255, 185, 55), (255, 245, 210)),
+        spore=(255, 215, 110),
+        food=(255, 75, 95),
+    ),
+    "amethyst": dict(
+        ramp=[(18, 6, 28), (85, 18, 120), (175, 45, 215), (235, 125, 255), (255, 235, 255)],
+        pulse=(245, 175, 255),
+        mush=((165, 38, 205), (235, 115, 255), (255, 235, 255)),
+        spore=(235, 155, 255),
+        food=(95, 235, 255),
+    ),
+    "catppuccin": dict(
+        ramp=[(30, 30, 46), (88, 91, 112), (137, 180, 250), (203, 166, 247), (245, 224, 220)],
+        pulse=(203, 166, 247),
+        mush=((137, 180, 250), (203, 166, 247), (245, 194, 231)),
+        spore=(166, 227, 161),
+        food=(249, 226, 175),
+    ),
+    "tokyonight": dict(
+        ramp=[(26, 27, 38), (65, 72, 104), (122, 162, 247), (115, 218, 202), (192, 202, 245)],
+        pulse=(115, 218, 202),
+        mush=((122, 162, 247), (187, 154, 247), (247, 118, 142)),
+        spore=(125, 207, 255),
+        food=(255, 158, 100),
+    ),
+    "toxic": dict(
+        ramp=[(6, 18, 10), (16, 75, 32), (38, 185, 65), (135, 255, 115), (235, 255, 230)],
+        pulse=(175, 255, 125),
+        mush=((35, 165, 55), (125, 255, 95), (235, 255, 225)),
+        spore=(145, 255, 115),
+        food=(255, 215, 65),
+    ),
+    "crimson": dict(
+        ramp=[(20, 6, 8), (95, 16, 24), (195, 32, 42), (255, 95, 95), (255, 230, 230)],
+        pulse=(255, 145, 145),
+        mush=((185, 25, 35), (255, 85, 85), (255, 225, 225)),
+        spore=(255, 125, 125),
+        food=(255, 215, 95),
+    ),
+    "nord": dict(
+        ramp=[(46, 52, 64), (76, 86, 106), (136, 192, 208), (143, 188, 187), (236, 239, 244)],
+        pulse=(136, 192, 208),
+        mush=((94, 129, 172), (136, 192, 208), (236, 239, 244)),
+        spore=(163, 190, 140),
+        food=(235, 203, 139),
+    ),
+    "gruvbox": dict(
+        ramp=[(40, 40, 40), (80, 73, 69), (215, 153, 33), (250, 189, 47), (251, 241, 199)],
+        pulse=(250, 189, 47),
+        mush=((204, 36, 29), (250, 189, 47), (251, 241, 199)),
+        spore=(184, 187, 38),
+        food=(211, 134, 155),
+    ),
+    "dracula": dict(
+        ramp=[(40, 42, 54), (68, 71, 90), (189, 147, 249), (139, 233, 253), (248, 248, 242)],
+        pulse=(189, 147, 249),
+        mush=((255, 121, 198), (189, 147, 249), (248, 248, 242)),
+        spore=(80, 250, 123),
+        food=(255, 184, 108),
+    ),
+    "solarized": dict(
+        ramp=[(0, 43, 54), (7, 54, 66), (38, 139, 210), (42, 161, 152), (253, 246, 227)],
+        pulse=(42, 161, 152),
+        mush=((211, 54, 130), (38, 139, 210), (253, 246, 227)),
+        spore=(133, 153, 0),
+        food=(181, 137, 0),
+    ),
 }
 THEME_NAMES = list(THEMES.keys())
 FRESH = 2.5  # seconds before a hypha cell can be fused into
@@ -55,9 +126,13 @@ def color_lut(c):
 
 
 def build_luts(theme):
-    luts = [make_lut(theme["ramp"]), color_lut(theme["pulse"]),
-            make_lut([scale(theme["mush"][0], 0.08), *theme["mush"]]),
-            color_lut(theme["spore"]), color_lut(theme["food"])]
+    luts = [
+        make_lut(theme["ramp"]),
+        color_lut(theme["pulse"]),
+        make_lut([scale(theme["mush"][0], 0.08), *theme["mush"]]),
+        color_lut(theme["spore"]),
+        color_lut(theme["food"]),
+    ]
     fg, bg = [], []
     for lut in luts:
         fg.append([f"\x1b[38;2;{r};{g};{b}m" for r, g, b in lut])
@@ -67,6 +142,7 @@ def build_luts(theme):
 
 class Tip:
     __slots__ = ("x", "y", "angle", "speed", "age", "branch_cd", "food", "pulse_cd")
+
     def __init__(self, x, y, angle):
         self.x, self.y, self.angle = float(x), float(y), float(angle)
         self.speed = random.uniform(0.75, 1.25)
@@ -77,15 +153,18 @@ class Tip:
 
 
 class Pulse:
-    __slots__ = ("x", "y", "recent", "rset", "trail", "life")
+    __slots__ = ("x", "y", "recent", "rset", "trail", "life", "acc")
+
     def __init__(self, x, y):
         self.x, self.y = int(x), int(y)
         self.recent, self.rset, self.trail = [], set(), []
         self.life = 70
+        self.acc = 0.0
 
 
 class Mushroom:
     __slots__ = ("x", "y", "height", "max_height", "cap_rad", "grow_t", "spore_timer")
+
     def __init__(self, x, y):
         self.x, self.y = float(x), float(y)
         self.height = 0.5
@@ -97,39 +176,65 @@ class Mushroom:
 
 class Spore:
     __slots__ = ("x", "y", "vx", "vy", "phase", "freq", "age", "life")
+
     def __init__(self, x, y):
         self.x, self.y = float(x), float(y)
         self.vx, self.vy = random.uniform(-0.45, 0.45), random.uniform(-0.85, -0.25)
         self.phase, self.freq = random.uniform(0, math.tau), random.uniform(1.2, 2.5)
-        self.age, self.life = 0, random.randint(45, 110)
+        self.age, self.life = 0.0, random.randint(45, 110)
 
 
 def main():
-    p = argparse.ArgumentParser(prog="mycelium", description="Living fungal network for the terminal.")
-    p.add_argument("-t", "--theme", default="pandora", metavar="NAME",
-                   help="color theme, or 'random' (default: pandora)")
-    p.add_argument("-s", "--speed", type=float, default=1.0, metavar="X",
-                   help="growth speed, 0.2-3.0 (default: 1.0)")
-    p.add_argument("--fps", type=int, default=28, metavar="N",
-                   help="target frame rate, 10-60 (default: 28)")
-    p.add_argument("--decay", type=float, default=1.0, metavar="X",
-                   help="fade rate, 0.2-3.0 (default: 1.0)")
+    p = argparse.ArgumentParser(
+        prog="mycelium", description="Living fungal network for the terminal."
+    )
+    p.add_argument(
+        "-t",
+        "--theme",
+        default="pandora",
+        metavar="NAME",
+        help="color theme, or 'random' (default: pandora)",
+    )
+    p.add_argument(
+        "-s",
+        "--speed",
+        type=float,
+        default=1.0,
+        metavar="X",
+        help="growth speed, 0.2-3.0 (default: 1.0)",
+    )
+    p.add_argument(
+        "--fps", type=int, default=28, metavar="N", help="target frame rate, 10-60 (default: 28)"
+    )
+    p.add_argument(
+        "--decay", type=float, default=1.0, metavar="X", help="fade rate, 0.2-3.0 (default: 1.0)"
+    )
+    p.add_argument(
+        "--seed", type=int, default=None, metavar="N", help="random seed for a reproducible colony"
+    )
     p.add_argument("--no-mouse", action="store_true", help="do not capture the mouse")
     p.add_argument("--list", action="store_true", help="print theme names and exit")
     p.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
     args = p.parse_args()
+    if args.seed is not None:
+        random.seed(args.seed)
     if args.list:
-        print("Themes:", ", ".join(THEME_NAMES)); return
-    if args.theme == "random":
+        print("Themes:", ", ".join(THEME_NAMES))
+        return
+    theme_name = args.theme.lower()
+    if theme_name == "random":
         theme_idx = random.randrange(len(THEME_NAMES))
-    elif args.theme in THEMES:
-        theme_idx = THEME_NAMES.index(args.theme)
+    elif theme_name in THEMES:
+        theme_idx = THEME_NAMES.index(theme_name)
     else:
-        print(f"Unknown theme. Available: {', '.join(THEME_NAMES)}", file=sys.stderr); sys.exit(1)
+        print(f"Unknown theme. Available: {', '.join(THEME_NAMES)}", file=sys.stderr)
+        sys.exit(1)
     if termios is None:
-        print("mycelium needs a POSIX terminal (Linux, macOS or WSL).", file=sys.stderr); sys.exit(1)
+        print("mycelium needs a POSIX terminal (Linux, macOS or WSL).", file=sys.stderr)
+        sys.exit(1)
     if not sys.stdout.isatty():
-        print("mycelium must be run in an interactive terminal.", file=sys.stderr); sys.exit(1)
+        print("mycelium must be run in an interactive terminal.", file=sys.stderr)
+        sys.exit(1)
 
     theme = THEMES[THEME_NAMES[theme_idx]]
     fg_luts, bg_luts = build_luts(theme)
@@ -138,9 +243,11 @@ def main():
     target_dt = 1.0 / max(10, min(60, args.fps))
 
     running = True
+
     def stop(*_):
         nonlocal running
         running = False
+
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
 
@@ -158,8 +265,10 @@ def main():
     sim_t, last_t, paused = 0.0, time.monotonic(), False
 
     def init_colony(cx=None, cy=None):
-        if cx is None: cx = w * random.uniform(0.35, 0.65)
-        if cy is None: cy = h * random.uniform(0.35, 0.65)
+        if cx is None:
+            cx = w * random.uniform(0.35, 0.65)
+        if cy is None:
+            cy = h * random.uniform(0.35, 0.65)
         cx = max(2.0, min(w - 2.0, cx))
         cy = max(2.0, min(h - 2.0, cy))
         n = random.randint(4, 7)
@@ -167,8 +276,10 @@ def main():
             tips.append(Tip(cx, cy, (i / n) * math.tau + random.uniform(-0.3, 0.3)))
 
     def spawn_nutrient(nx=None, ny=None, val=180.0):
-        if nx is None: nx = random.uniform(6.0, w - 6.0)
-        if ny is None: ny = random.uniform(4.0, h - 4.0)
+        if nx is None:
+            nx = random.uniform(6.0, w - 6.0)
+        if ny is None:
+            ny = random.uniform(4.0, h - 4.0)
         nx = max(2.0, min(w - 2.0, nx))
         ny = max(2.0, min(h - 2.0, ny))
         if len(nutrients) < 24:
@@ -181,7 +292,11 @@ def main():
         tints = [0] * (w * h)
         stamp = [-1e9] * (w * h)
         prev_screen = [None] * (cols * rows)
-        tips.clear(); nutrients.clear(); pulses.clear(); mushrooms.clear(); spores.clear()
+        tips.clear()
+        nutrients.clear()
+        pulses.clear()
+        mushrooms.clear()
+        spores.clear()
         init_colony()
         for _ in range(max(4, min(10, (w * h) // 400))):
             spawn_nutrient()
@@ -257,13 +372,17 @@ def main():
                 w, h = cols, rows * 2
                 sx, sy = w / old_w, h / old_h
                 for tip in tips:
-                    tip.x *= sx; tip.y *= sy
+                    tip.x *= sx
+                    tip.y *= sy
                 for nut in nutrients:
-                    nut[0] *= sx; nut[1] *= sy
+                    nut[0] *= sx
+                    nut[1] *= sy
                 for m in mushrooms:
-                    m.x *= sx; m.y *= sy
+                    m.x *= sx
+                    m.y *= sy
                 for sp in spores:
-                    sp.x *= sx; sp.y *= sy
+                    sp.x *= sx
+                    sp.y *= sy
                 pulses.clear()
                 if not tips:
                     reset_world()
@@ -273,7 +392,8 @@ def main():
                     tints = [0] * (w * h)
                     stamp = [-1e9] * (w * h)
                     prev_screen = [None] * (cols * rows)
-                sys.stdout.write("\x1b[2J"); sys.stdout.flush()
+                sys.stdout.write("\x1b[2J")
+                sys.stdout.flush()
 
             step = dt * sim_speed
 
@@ -345,10 +465,14 @@ def main():
                         tip.angle += random.uniform(-0.25, 0.25)
 
                     margin = 3.0
-                    if ox < margin: tip.angle += (0.0 - tip.angle) * 0.3
-                    elif ox > w - margin: tip.angle += (math.pi - tip.angle) * 0.3
-                    if oy < margin: tip.angle += (math.pi * 0.5 - tip.angle) * 0.3
-                    elif oy > h - margin: tip.angle += (-math.pi * 0.5 - tip.angle) * 0.3
+                    if ox < margin:
+                        tip.angle += (0.0 - tip.angle) * 0.3
+                    elif ox > w - margin:
+                        tip.angle += (math.pi - tip.angle) * 0.3
+                    if oy < margin:
+                        tip.angle += (math.pi * 0.5 - tip.angle) * 0.3
+                    elif oy > h - margin:
+                        tip.angle += (-math.pi * 0.5 - tip.angle) * 0.3
 
                     spd = tip.speed * (1.2 if target_angle is not None else 0.95)
                     nx = ox + math.cos(tip.angle) * spd * (step * 28.0)
@@ -358,8 +482,7 @@ def main():
 
                     # anastomosis: only onto hyphae older than FRESH seconds
                     idx = int(ny) * w + int(nx)
-                    if (tip.age > 18 and hypha[idx] > 95
-                            and sim_t - stamp[idx] > FRESH):
+                    if tip.age > 18 and hypha[idx] > 95 and sim_t - stamp[idx] > FRESH:
                         grow_line(ox, oy, nx, ny)
                         fire_pulse(nx, ny)
                         if len(mushrooms) < max(3, w // 26) and random.random() < 0.28:
@@ -376,7 +499,9 @@ def main():
                         prob = 0.08 if target_angle is not None else 0.035
                         if random.random() < prob * sim_speed:
                             side = random.choice((-1.0, 1.0))
-                            next_tips.append(Tip(nx, ny, tip.angle + side * random.uniform(0.55, 1.05)))
+                            next_tips.append(
+                                Tip(nx, ny, tip.angle + side * random.uniform(0.55, 1.05))
+                            )
                             tip.branch_cd = random.randint(22, 50)
 
                     if tip.age > 380 and random.random() < 0.04:
@@ -390,7 +515,10 @@ def main():
                 # --- pulses walk the hypha network
                 next_pulses = []
                 for pl in pulses:
-                    for _ in range(2):
+                    pl.acc = min(12.0, pl.acc + 2.0 * step * 28.0)
+                    moves = int(pl.acc)
+                    pl.acc -= moves
+                    for _ in range(moves):
                         best, bestv, bx, by = -1, 45, 0, 0
                         for dy in (-1, 0, 1):
                             for dx in (-1, 0, 1):
@@ -416,7 +544,7 @@ def main():
                         pl.trail.append((bx, by))
                         if len(pl.trail) > 10:
                             pl.trail.pop(0)
-                    pl.life -= 1
+                    pl.life -= step * 28.0
                     n_tr = len(pl.trail)
                     for i, (tx, ty) in enumerate(pl.trail):
                         splat(tx, ty, 90 + int(165 * (i + 1) / n_tr), rad=1.4, tint=1)
@@ -434,15 +562,22 @@ def main():
                         if m.spore_timer <= 0:
                             for _ in range(random.randint(2, 4)):
                                 if len(spores) < 160:
-                                    spores.append(Spore(m.x + random.uniform(-0.8, 0.8), m.y - m.height))
+                                    spores.append(
+                                        Spore(m.x + random.uniform(-0.8, 0.8), m.y - m.height)
+                                    )
                             m.spore_timer = random.uniform(0.8, 2.2)
                     for s in range(int(m.height * 2.0)):
                         splat(m.x, m.y - s * 0.5, 245, rad=1.1, tint=2)
                     cap_y = m.y - m.height
                     crad = m.cap_rad * min(1.0, m.height / 3.0)
                     for cx in range(int(-crad * 2), int(crad * 2) + 1):
-                        splat(m.x + cx * 0.5, cap_y - math.sin(abs(cx) / (crad * 2.1 + 0.1)) * 0.8,
-                              255, rad=1.3, tint=2)
+                        splat(
+                            m.x + cx * 0.5,
+                            cap_y - math.sin(abs(cx) / (crad * 2.1 + 0.1)) * 0.8,
+                            255,
+                            rad=1.3,
+                            tint=2,
+                        )
                     m.grow_t += step
                     if m.grow_t < 45.0:
                         next_mushrooms.append(m)
@@ -451,7 +586,7 @@ def main():
                 # --- spores
                 next_spores = []
                 for sp in spores:
-                    sp.age += 1
+                    sp.age += step * 28.0
                     sp.x += (sp.vx + math.sin(sim_t * sp.freq + sp.phase) * 0.4) * (step * 24.0)
                     sp.y += sp.vy * (step * 24.0)
                     if sp.age < sp.life and (0 <= sp.x < w and 0 <= sp.y < h):
@@ -484,40 +619,54 @@ def main():
                         append(f"\x1b[{r_idx + 1};{x + 1}H")
                     if vt <= 8 and vb <= 8:
                         if last_bg != "default":
-                            append("\x1b[49m"); last_bg = "default"
+                            append("\x1b[49m")
+                            last_bg = "default"
                         append(" ")
                     elif vt <= 8:
                         if last_bg != "default":
-                            append("\x1b[49m"); last_bg = "default"
+                            append("\x1b[49m")
+                            last_bg = "default"
                         fg = fg_luts[tints[ib]][vb]
                         if last_fg != fg:
-                            append(fg); last_fg = fg
+                            append(fg)
+                            last_fg = fg
                         append("▄")
                     elif vb <= 8:
                         if last_bg != "default":
-                            append("\x1b[49m"); last_bg = "default"
+                            append("\x1b[49m")
+                            last_bg = "default"
                         fg = fg_luts[tints[it]][vt]
                         if last_fg != fg:
-                            append(fg); last_fg = fg
+                            append(fg)
+                            last_fg = fg
                         append("▀")
                     elif vt == vb and tints[it] == tints[ib]:
                         bg = bg_luts[tints[it]][vt]
                         if last_bg != bg:
-                            append(bg); last_bg = bg
+                            append(bg)
+                            last_bg = bg
                         append(" ")
                     else:
                         fg = fg_luts[tints[it]][vt]
                         bg = bg_luts[tints[ib]][vb]
                         if last_fg != fg:
-                            append(fg); last_fg = fg
+                            append(fg)
+                            last_fg = fg
                         if last_bg != bg:
-                            append(bg); last_bg = bg
+                            append(bg)
+                            last_bg = bg
                         append("▀")
                     last_idx = cidx
             if len(out) > 1:
                 append("\x1b[0m")
-                sys.stdout.buffer.write(b"\x1b[?2026h" + "".join(out).encode("utf-8") + b"\x1b[?2026l")
-                sys.stdout.buffer.flush()
+                try:
+                    sys.stdout.buffer.write(
+                        b"\x1b[?2026h" + "".join(out).encode("utf-8") + b"\x1b[?2026l"
+                    )
+                    sys.stdout.buffer.flush()
+                except (BrokenPipeError, OSError):
+                    running = False
+                    break
 
             next_frame += target_dt
             if next_frame < time.monotonic():
@@ -527,20 +676,24 @@ def main():
                 if rem <= 0.0:
                     break
                 if not is_tty:
-                    time.sleep(rem); break
+                    time.sleep(rem)
+                    break
                 rlist, _, _ = select.select([fd], [], [], rem)
                 if not rlist:
                     break
                 data = os.read(fd, 4096)
                 if not data:
-                    running = False; break
+                    running = False
+                    break
                 if data == b"\x1b":
                     more, _, _ = select.select([fd], [], [], 0.006)
                     if not more:
-                        running = False; break
+                        running = False
+                        break
                     extra = os.read(fd, 4096)
                     if not extra:
-                        running = False; break
+                        running = False
+                        break
                     data += extra
                 for btn_b, xb, yb, act_b in mouse_re.findall(data):
                     btn = int(btn_b)
@@ -550,7 +703,13 @@ def main():
                         if btn == 0:
                             spawn_nutrient(mx, my, val=240.0)
                             for _ in range(8):
-                                splat(mx + random.uniform(-2, 2), my + random.uniform(-2, 2), 220, rad=2.5, tint=4)
+                                splat(
+                                    mx + random.uniform(-2, 2),
+                                    my + random.uniform(-2, 2),
+                                    220,
+                                    rad=2.5,
+                                    tint=4,
+                                )
                         elif btn == 2:
                             init_colony(mx, my)
                         elif btn == 64:
@@ -560,14 +719,24 @@ def main():
                 cleaned = ansi_re.sub(b"", mouse_re.sub(b"", data))
                 for ch in cleaned:
                     if ch in (ord("q"), ord("Q"), 3):
-                        running = False; break
+                        running = False
+                        break
                     elif ch in (ord("c"), ord("C"), ord(" ")):
                         set_theme(theme_idx + 1)
                     elif ch in (ord("f"), ord("F")):
-                        spawn_nutrient(random.uniform(w * 0.2, w * 0.8), random.uniform(h * 0.2, h * 0.8), val=220.0)
+                        spawn_nutrient(
+                            random.uniform(w * 0.2, w * 0.8),
+                            random.uniform(h * 0.2, h * 0.8),
+                            val=220.0,
+                        )
                     elif ch in (ord("m"), ord("M")):
                         if len(mushrooms) < 64:
-                            mushrooms.append(Mushroom(random.uniform(w * 0.15, w * 0.85), random.uniform(h * 0.35, h * 0.85)))
+                            mushrooms.append(
+                                Mushroom(
+                                    random.uniform(w * 0.15, w * 0.85),
+                                    random.uniform(h * 0.35, h * 0.85),
+                                )
+                            )
                     elif ch in (ord("n"), ord("N"), ord("r"), ord("R")):
                         reset_world()
                     elif ch in (ord("p"), ord("P")):
@@ -579,10 +748,25 @@ def main():
                 if not running:
                     break
     finally:
-        sys.stdout.write("\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?25h\x1b[0m\x1b[?1049l")
-        sys.stdout.flush()
+        try:
+            sys.stdout.write("\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?25h\x1b[0m\x1b[?1049l")
+            sys.stdout.flush()
+        except OSError:
+            # The terminal or pipe is gone. Close the broken stream so the
+            # interpreter does not retry flushing it during shutdown.
+            try:
+                sys.stdout.close()
+            except OSError:
+                pass
+            try:
+                sys.stdout = open(os.devnull, "w")
+            except OSError:
+                pass
         if is_tty and old_tty is not None:
-            termios.tcsetattr(fd, termios.TCSADRAIN, old_tty)
+            try:
+                termios.tcsetattr(fd, termios.TCSADRAIN, old_tty)
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

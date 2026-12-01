@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mycelium-term"
-version = "2.1.0"
+version = "2.2.0"
 description = "Procedural living fungal network, bioluminescent pulses & fruiting bodies for the terminal"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -40,6 +40,7 @@ dependencies = []
 Homepage = "https://github.com/trimming-sudo/mycelium"
 Repository = "https://github.com/trimming-sudo/mycelium"
 Issues = "https://github.com/trimming-sudo/mycelium/issues"
+Changelog = "https://github.com/trimming-sudo/mycelium/blob/main/CHANGELOG.md"
 
 [project.scripts]
 mycelium = "mycelium:main"
