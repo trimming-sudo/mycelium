@@ -1,0 +1,589 @@
+#!/usr/bin/env python3
+"""mycelium — living fungal network, fruiting bodies & bioluminescent pulses."""
+__version__ = "2.1.0"
+
+import argparse
+import math
+import os
+import random
+import re
+import select
+import shutil
+import signal
+import sys
+import time
+
+try:
+    import termios
+except ImportError:  # pragma: no cover - Windows has no termios
+    termios = None
+
+THEMES = {
+ "pandora":   dict(ramp=[(8,12,28),(14,52,95),(25,175,185),(85,245,225),(235,255,250)], pulse=(120,255,245), mush=((35,185,195),(145,255,240),(255,255,255)), spore=(135,255,235), food=(255,145,225)),
+ "cordyceps": dict(ramp=[(22,10,8),(115,42,16),(225,115,28),(255,195,65),(255,250,215)], pulse=(255,225,120), mush=((225,95,25),(255,185,55),(255,245,210)), spore=(255,215,110), food=(255,75,95)),
+ "amethyst":  dict(ramp=[(18,6,28),(85,18,120),(175,45,215),(235,125,255),(255,235,255)], pulse=(245,175,255), mush=((165,38,205),(235,115,255),(255,235,255)), spore=(235,155,255), food=(95,235,255)),
+ "catppuccin":dict(ramp=[(30,30,46),(88,91,112),(137,180,250),(203,166,247),(245,224,220)], pulse=(203,166,247), mush=((137,180,250),(203,166,247),(245,194,231)), spore=(166,227,161), food=(249,226,175)),
+ "tokyonight":dict(ramp=[(26,27,38),(65,72,104),(122,162,247),(115,218,202),(192,202,245)], pulse=(115,218,202), mush=((122,162,247),(187,154,247),(247,118,142)), spore=(125,207,255), food=(255,158,100)),
+ "toxic":     dict(ramp=[(6,18,10),(16,75,32),(38,185,65),(135,255,115),(235,255,230)], pulse=(175,255,125), mush=((35,165,55),(125,255,95),(235,255,225)), spore=(145,255,115), food=(255,215,65)),
+ "crimson":   dict(ramp=[(20,6,8),(95,16,24),(195,32,42),(255,95,95),(255,230,230)], pulse=(255,145,145), mush=((185,25,35),(255,85,85),(255,225,225)), spore=(255,125,125), food=(255,215,95)),
+}
+THEME_NAMES = list(THEMES.keys())
+FRESH = 2.5  # seconds before a hypha cell can be fused into
+
+
+def scale(c, f):
+    return tuple(min(255, max(0, int(v * f))) for v in c)
+
+
+def mix(a, b, t):
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def make_lut(stops, n=256):
+    segs = len(stops) - 1
+    lut = []
+    for i in range(n):
+        t = (i / (n - 1)) * segs
+        j = min(int(t), segs - 1)
+        f = t - j
+        lut.append(mix(stops[j], stops[j + 1], f))
+    return lut
+
+
+def color_lut(c):
+    return make_lut([scale(c, 0.05), scale(c, 0.45), c, mix(c, (255, 255, 255), 0.6)])
+
+
+def build_luts(theme):
+    luts = [make_lut(theme["ramp"]), color_lut(theme["pulse"]),
+            make_lut([scale(theme["mush"][0], 0.08), *theme["mush"]]),
+            color_lut(theme["spore"]), color_lut(theme["food"])]
+    fg, bg = [], []
+    for lut in luts:
+        fg.append([f"\x1b[38;2;{r};{g};{b}m" for r, g, b in lut])
+        bg.append([f"\x1b[48;2;{r};{g};{b}m" for r, g, b in lut])
+    return fg, bg
+
+
+class Tip:
+    __slots__ = ("x", "y", "angle", "speed", "age", "branch_cd", "food", "pulse_cd")
+    def __init__(self, x, y, angle):
+        self.x, self.y, self.angle = float(x), float(y), float(angle)
+        self.speed = random.uniform(0.75, 1.25)
+        self.age = 0
+        self.branch_cd = random.randint(15, 35)
+        self.food = None
+        self.pulse_cd = 0.0
+
+
+class Pulse:
+    __slots__ = ("x", "y", "recent", "rset", "trail", "life")
+    def __init__(self, x, y):
+        self.x, self.y = int(x), int(y)
+        self.recent, self.rset, self.trail = [], set(), []
+        self.life = 70
+
+
+class Mushroom:
+    __slots__ = ("x", "y", "height", "max_height", "cap_rad", "grow_t", "spore_timer")
+    def __init__(self, x, y):
+        self.x, self.y = float(x), float(y)
+        self.height = 0.5
+        self.max_height = random.uniform(3.5, 6.5)
+        self.cap_rad = random.uniform(1.8, 3.2)
+        self.grow_t = 0.0
+        self.spore_timer = random.uniform(1.0, 2.5)
+
+
+class Spore:
+    __slots__ = ("x", "y", "vx", "vy", "phase", "freq", "age", "life")
+    def __init__(self, x, y):
+        self.x, self.y = float(x), float(y)
+        self.vx, self.vy = random.uniform(-0.45, 0.45), random.uniform(-0.85, -0.25)
+        self.phase, self.freq = random.uniform(0, math.tau), random.uniform(1.2, 2.5)
+        self.age, self.life = 0, random.randint(45, 110)
+
+
+def main():
+    p = argparse.ArgumentParser(prog="mycelium", description="Living fungal network for the terminal.")
+    p.add_argument("-t", "--theme", default="pandora", metavar="NAME",
+                   help="color theme, or 'random' (default: pandora)")
+    p.add_argument("-s", "--speed", type=float, default=1.0, metavar="X",
+                   help="growth speed, 0.2-3.0 (default: 1.0)")
+    p.add_argument("--fps", type=int, default=28, metavar="N",
+                   help="target frame rate, 10-60 (default: 28)")
+    p.add_argument("--decay", type=float, default=1.0, metavar="X",
+                   help="fade rate, 0.2-3.0 (default: 1.0)")
+    p.add_argument("--no-mouse", action="store_true", help="do not capture the mouse")
+    p.add_argument("--list", action="store_true", help="print theme names and exit")
+    p.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
+    args = p.parse_args()
+    if args.list:
+        print("Themes:", ", ".join(THEME_NAMES)); return
+    if args.theme == "random":
+        theme_idx = random.randrange(len(THEME_NAMES))
+    elif args.theme in THEMES:
+        theme_idx = THEME_NAMES.index(args.theme)
+    else:
+        print(f"Unknown theme. Available: {', '.join(THEME_NAMES)}", file=sys.stderr); sys.exit(1)
+    if termios is None:
+        print("mycelium needs a POSIX terminal (Linux, macOS or WSL).", file=sys.stderr); sys.exit(1)
+    if not sys.stdout.isatty():
+        print("mycelium must be run in an interactive terminal.", file=sys.stderr); sys.exit(1)
+
+    theme = THEMES[THEME_NAMES[theme_idx]]
+    fg_luts, bg_luts = build_luts(theme)
+    sim_speed = max(0.2, min(3.0, args.speed))
+    decay_rate = max(0.2, min(3.0, args.decay))
+    target_dt = 1.0 / max(10, min(60, args.fps))
+
+    running = True
+    def stop(*_):
+        nonlocal running
+        running = False
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+
+    is_tty = sys.stdin.isatty()
+    fd = sys.stdin.fileno() if is_tty else -1
+    old_tty = termios.tcgetattr(fd) if is_tty else None
+
+    cols, rows = shutil.get_terminal_size((80, 24))
+    cols, rows = max(16, cols), max(8, rows)
+    w, h = cols, rows * 2
+
+    field, hypha, tints, stamp = [], [], [], []
+    prev_screen = []
+    tips, nutrients, pulses, mushrooms, spores = [], [], [], [], []
+    sim_t, last_t, paused = 0.0, time.monotonic(), False
+
+    def init_colony(cx=None, cy=None):
+        if cx is None: cx = w * random.uniform(0.35, 0.65)
+        if cy is None: cy = h * random.uniform(0.35, 0.65)
+        cx = max(2.0, min(w - 2.0, cx))
+        cy = max(2.0, min(h - 2.0, cy))
+        n = random.randint(4, 7)
+        for i in range(n):
+            tips.append(Tip(cx, cy, (i / n) * math.tau + random.uniform(-0.3, 0.3)))
+
+    def spawn_nutrient(nx=None, ny=None, val=180.0):
+        if nx is None: nx = random.uniform(6.0, w - 6.0)
+        if ny is None: ny = random.uniform(4.0, h - 4.0)
+        nx = max(2.0, min(w - 2.0, nx))
+        ny = max(2.0, min(h - 2.0, ny))
+        if len(nutrients) < 24:
+            nutrients.append([float(nx), float(ny), float(val), float(val)])
+
+    def reset_world():
+        nonlocal field, hypha, tints, stamp, prev_screen
+        field = [0] * (w * h)
+        hypha = [0] * (w * h)
+        tints = [0] * (w * h)
+        stamp = [-1e9] * (w * h)
+        prev_screen = [None] * (cols * rows)
+        tips.clear(); nutrients.clear(); pulses.clear(); mushrooms.clear(); spores.clear()
+        init_colony()
+        for _ in range(max(4, min(10, (w * h) // 400))):
+            spawn_nutrient()
+
+    reset_world()
+
+    def splat(cx, cy, val, rad=1.2, tint=0, grow=False):
+        x0, x1 = max(0, int(cx - rad)), min(w, int(cx + rad) + 1)
+        y0, y1 = max(0, int(cy - rad)), min(h, int(cy + rad) + 1)
+        r2 = rad * rad
+        for y in range(y0, y1):
+            dy = y - cy
+            row = y * w
+            for x in range(x0, x1):
+                dx = x - cx
+                d2 = dx * dx + dy * dy
+                if d2 > r2:
+                    continue
+                v = int(val * max(0.0, 1.0 - math.sqrt(d2) / (rad + 0.01)))
+                if v <= 0:
+                    continue
+                idx = row + x
+                if v > field[idx]:
+                    field[idx] = min(255, v)
+                    tints[idx] = tint
+                if grow and v > hypha[idx]:
+                    hypha[idx] = min(255, v)
+                    stamp[idx] = sim_t
+
+    def grow_line(x0, y0, x1, y1, val=255):
+        dist = max(1, int(math.hypot(x1 - x0, y1 - y0) * 1.5))
+        for s in range(dist + 1):
+            t = s / dist
+            splat(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, val, rad=1.1, grow=True)
+
+    def fire_pulse(x, y):
+        if len(pulses) < 40:
+            pulses.append(Pulse(x, y))
+
+    mouse_re = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
+    ansi_re = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
+
+    def set_theme(idx):
+        nonlocal theme_idx, theme, fg_luts, bg_luts, prev_screen
+        theme_idx = idx % len(THEME_NAMES)
+        theme = THEMES[THEME_NAMES[theme_idx]]
+        fg_luts, bg_luts = build_luts(theme)
+        prev_screen = [None] * (cols * rows)
+
+    try:
+        if is_tty:
+            raw = termios.tcgetattr(fd)
+            raw[3] &= ~(termios.ECHO | termios.ICANON | termios.IEXTEN | termios.ISIG)
+            raw[0] &= ~(termios.IXON | termios.ICRNL)
+            raw[6][termios.VMIN] = 0
+            raw[6][termios.VTIME] = 0
+            termios.tcsetattr(fd, termios.TCSADRAIN, raw)
+        mouse_seq = "" if args.no_mouse else "\x1b[?1000h\x1b[?1006h"
+        sys.stdout.write(f"\x1b[?1049h\x1b[?25l{mouse_seq}\x1b[2J")
+        sys.stdout.flush()
+        next_frame = time.monotonic()
+
+        while running:
+            now = time.monotonic()
+            dt = min(0.08, now - last_t)
+            last_t = now
+
+            nc, nr = shutil.get_terminal_size((80, 24))
+            nc, nr = max(16, nc), max(8, nr)
+            if nc != cols or nr != rows:
+                old_w, old_h = w, h
+                cols, rows = nc, nr
+                w, h = cols, rows * 2
+                sx, sy = w / old_w, h / old_h
+                for tip in tips:
+                    tip.x *= sx; tip.y *= sy
+                for nut in nutrients:
+                    nut[0] *= sx; nut[1] *= sy
+                for m in mushrooms:
+                    m.x *= sx; m.y *= sy
+                for sp in spores:
+                    sp.x *= sx; sp.y *= sy
+                pulses.clear()
+                if not tips:
+                    reset_world()
+                else:
+                    field = [0] * (w * h)
+                    hypha = [0] * (w * h)
+                    tints = [0] * (w * h)
+                    stamp = [-1e9] * (w * h)
+                    prev_screen = [None] * (cols * rows)
+                sys.stdout.write("\x1b[2J"); sys.stdout.flush()
+
+            step = dt * sim_speed
+
+            if not paused:
+                sim_t += step
+
+                d = int(1.2 * decay_rate)
+                if d < 1:
+                    d = 1 if random.random() < decay_rate else 0
+                if d:
+                    for i in range(w * h):
+                        v = field[i]
+                        if v:
+                            field[i] = v - d if v > d else 0
+                        v = hypha[i]
+                        if v:
+                            hypha[i] = v - d if v > d else 0
+
+                next_tips = []
+                for tip in tips:
+                    # --- feeding mode: sit on the nutrient and drain it
+                    if tip.food is not None:
+                        nut = tip.food
+                        if not any(n is nut for n in nutrients):
+                            tip.food = None
+                        else:
+                            nut[2] -= 95.0 * step
+                            tip.pulse_cd -= step
+                            if tip.pulse_cd <= 0:
+                                fire_pulse(tip.x, tip.y)
+                                splat(tip.x, tip.y, 255, rad=2.0)
+                                tip.pulse_cd = 0.18
+                            splat(tip.x, tip.y, 235, rad=1.2)
+                            if nut[2] <= 0:
+                                for i, n in enumerate(nutrients):
+                                    if n is nut:
+                                        del nutrients[i]
+                                        break
+                                spawn_nutrient()
+                                if len(mushrooms) < max(4, w // 22):
+                                    mushrooms.append(Mushroom(nut[0], nut[1]))
+                                tip.food = None
+                                tip.branch_cd = 4
+                            next_tips.append(tip)
+                            continue
+
+                    ox, oy = tip.x, tip.y
+                    best_d2 = (w * 0.55) ** 2
+                    target_angle = None
+                    target_nut = None
+                    for nut in nutrients:
+                        d2 = (nut[0] - ox) ** 2 + (nut[1] - oy) ** 2
+                        if d2 < best_d2:
+                            best_d2 = d2
+                            target_angle = math.atan2(nut[1] - oy, nut[0] - ox)
+                            target_nut = nut
+
+                    # latch onto food when close enough
+                    if target_nut is not None and best_d2 < 9.0:
+                        tip.food = target_nut
+                        next_tips.append(tip)
+                        continue
+
+                    if target_angle is not None:
+                        da = (target_angle - tip.angle + math.pi) % math.tau - math.pi
+                        tip.angle += da * min(1.0, 3.4 * step)
+                    else:
+                        tip.angle += math.sin(sim_t * 1.5 + tip.age * 0.12) * 0.08
+                        tip.angle += random.uniform(-0.25, 0.25)
+
+                    margin = 3.0
+                    if ox < margin: tip.angle += (0.0 - tip.angle) * 0.3
+                    elif ox > w - margin: tip.angle += (math.pi - tip.angle) * 0.3
+                    if oy < margin: tip.angle += (math.pi * 0.5 - tip.angle) * 0.3
+                    elif oy > h - margin: tip.angle += (-math.pi * 0.5 - tip.angle) * 0.3
+
+                    spd = tip.speed * (1.2 if target_angle is not None else 0.95)
+                    nx = ox + math.cos(tip.angle) * spd * (step * 28.0)
+                    ny = oy + math.sin(tip.angle) * spd * (step * 28.0)
+                    if not (1.0 <= nx < w - 1.0 and 1.0 <= ny < h - 1.0):
+                        continue
+
+                    # anastomosis: only onto hyphae older than FRESH seconds
+                    idx = int(ny) * w + int(nx)
+                    if (tip.age > 18 and hypha[idx] > 95
+                            and sim_t - stamp[idx] > FRESH):
+                        grow_line(ox, oy, nx, ny)
+                        fire_pulse(nx, ny)
+                        if len(mushrooms) < max(3, w // 26) and random.random() < 0.28:
+                            mushrooms.append(Mushroom(nx, ny))
+                        continue
+
+                    grow_line(ox, oy, nx, ny)
+                    tip.x, tip.y = nx, ny
+                    tip.age += 1
+                    tip.branch_cd -= 1
+
+                    can_branch = (len(tips) + len(next_tips)) < max(12, min(48, (w * h) // 85))
+                    if can_branch and tip.branch_cd <= 0:
+                        prob = 0.08 if target_angle is not None else 0.035
+                        if random.random() < prob * sim_speed:
+                            side = random.choice((-1.0, 1.0))
+                            next_tips.append(Tip(nx, ny, tip.angle + side * random.uniform(0.55, 1.05)))
+                            tip.branch_cd = random.randint(22, 50)
+
+                    if tip.age > 380 and random.random() < 0.04:
+                        continue
+                    next_tips.append(tip)
+
+                tips = next_tips
+                if not tips:
+                    init_colony()
+
+                # --- pulses walk the hypha network
+                next_pulses = []
+                for pl in pulses:
+                    for _ in range(2):
+                        best, bestv, bx, by = -1, 45, 0, 0
+                        for dy in (-1, 0, 1):
+                            for dx in (-1, 0, 1):
+                                if dx == 0 and dy == 0:
+                                    continue
+                                nx2, ny2 = pl.x + dx, pl.y + dy
+                                if not (0 <= nx2 < w and 0 <= ny2 < h):
+                                    continue
+                                ii = ny2 * w + nx2
+                                if ii in pl.rset:
+                                    continue
+                                v = hypha[ii]
+                                if v > bestv:
+                                    bestv, best, bx, by = v, ii, nx2, ny2
+                        if best < 0:
+                            pl.life = 0
+                            break
+                        pl.x, pl.y = bx, by
+                        pl.recent.append(best)
+                        pl.rset.add(best)
+                        if len(pl.recent) > 24:
+                            pl.rset.discard(pl.recent.pop(0))
+                        pl.trail.append((bx, by))
+                        if len(pl.trail) > 10:
+                            pl.trail.pop(0)
+                    pl.life -= 1
+                    n_tr = len(pl.trail)
+                    for i, (tx, ty) in enumerate(pl.trail):
+                        splat(tx, ty, 90 + int(165 * (i + 1) / n_tr), rad=1.4, tint=1)
+                    if pl.life > 0:
+                        next_pulses.append(pl)
+                pulses = next_pulses
+
+                # --- mushrooms
+                next_mushrooms = []
+                for m in mushrooms:
+                    if m.height < m.max_height:
+                        m.height += 2.2 * step
+                    else:
+                        m.spore_timer -= step
+                        if m.spore_timer <= 0:
+                            for _ in range(random.randint(2, 4)):
+                                if len(spores) < 160:
+                                    spores.append(Spore(m.x + random.uniform(-0.8, 0.8), m.y - m.height))
+                            m.spore_timer = random.uniform(0.8, 2.2)
+                    for s in range(int(m.height * 2.0)):
+                        splat(m.x, m.y - s * 0.5, 245, rad=1.1, tint=2)
+                    cap_y = m.y - m.height
+                    crad = m.cap_rad * min(1.0, m.height / 3.0)
+                    for cx in range(int(-crad * 2), int(crad * 2) + 1):
+                        splat(m.x + cx * 0.5, cap_y - math.sin(abs(cx) / (crad * 2.1 + 0.1)) * 0.8,
+                              255, rad=1.3, tint=2)
+                    m.grow_t += step
+                    if m.grow_t < 45.0:
+                        next_mushrooms.append(m)
+                mushrooms = next_mushrooms
+
+                # --- spores
+                next_spores = []
+                for sp in spores:
+                    sp.age += 1
+                    sp.x += (sp.vx + math.sin(sim_t * sp.freq + sp.phase) * 0.4) * (step * 24.0)
+                    sp.y += sp.vy * (step * 24.0)
+                    if sp.age < sp.life and (0 <= sp.x < w and 0 <= sp.y < h):
+                        fade = 1.0 - sp.age / sp.life
+                        splat(sp.x, sp.y, int(235 * fade), rad=0.9, tint=3)
+                        next_spores.append(sp)
+                spores = next_spores
+
+                for nut in nutrients:
+                    pf = 0.75 + 0.25 * math.sin(sim_t * 3.5 + nut[0])
+                    splat(nut[0], nut[1], int(170 * pf), rad=1.4, tint=4)
+
+            # ---------- render ----------
+            out = ["\x1b[0m"]
+            append = out.append
+            last_idx, last_fg, last_bg = -2, None, "default"
+            for r_idx in range(rows):
+                top_off = (r_idx * 2) * w
+                bot_off = (r_idx * 2 + 1) * w
+                scr_off = r_idx * cols
+                for x in range(cols):
+                    it, ib = top_off + x, bot_off + x
+                    vt, vb = field[it], field[ib]
+                    cidx = scr_off + x
+                    pair = (vt, tints[it], vb, tints[ib])
+                    if prev_screen[cidx] == pair:
+                        continue
+                    prev_screen[cidx] = pair
+                    if cidx != last_idx + 1 or x == 0:
+                        append(f"\x1b[{r_idx + 1};{x + 1}H")
+                    if vt <= 8 and vb <= 8:
+                        if last_bg != "default":
+                            append("\x1b[49m"); last_bg = "default"
+                        append(" ")
+                    elif vt <= 8:
+                        if last_bg != "default":
+                            append("\x1b[49m"); last_bg = "default"
+                        fg = fg_luts[tints[ib]][vb]
+                        if last_fg != fg:
+                            append(fg); last_fg = fg
+                        append("▄")
+                    elif vb <= 8:
+                        if last_bg != "default":
+                            append("\x1b[49m"); last_bg = "default"
+                        fg = fg_luts[tints[it]][vt]
+                        if last_fg != fg:
+                            append(fg); last_fg = fg
+                        append("▀")
+                    elif vt == vb and tints[it] == tints[ib]:
+                        bg = bg_luts[tints[it]][vt]
+                        if last_bg != bg:
+                            append(bg); last_bg = bg
+                        append(" ")
+                    else:
+                        fg = fg_luts[tints[it]][vt]
+                        bg = bg_luts[tints[ib]][vb]
+                        if last_fg != fg:
+                            append(fg); last_fg = fg
+                        if last_bg != bg:
+                            append(bg); last_bg = bg
+                        append("▀")
+                    last_idx = cidx
+            if len(out) > 1:
+                append("\x1b[0m")
+                sys.stdout.buffer.write(b"\x1b[?2026h" + "".join(out).encode("utf-8") + b"\x1b[?2026l")
+                sys.stdout.buffer.flush()
+
+            next_frame += target_dt
+            if next_frame < time.monotonic():
+                next_frame = time.monotonic() + target_dt
+            while running:
+                rem = next_frame - time.monotonic()
+                if rem <= 0.0:
+                    break
+                if not is_tty:
+                    time.sleep(rem); break
+                rlist, _, _ = select.select([fd], [], [], rem)
+                if not rlist:
+                    break
+                data = os.read(fd, 4096)
+                if not data:
+                    running = False; break
+                if data == b"\x1b":
+                    more, _, _ = select.select([fd], [], [], 0.006)
+                    if not more:
+                        running = False; break
+                    extra = os.read(fd, 4096)
+                    if not extra:
+                        running = False; break
+                    data += extra
+                for btn_b, xb, yb, act_b in mouse_re.findall(data):
+                    btn = int(btn_b)
+                    mx = max(0, min(w - 1, int(xb) - 1))
+                    my = max(0, min(h - 1, (int(yb) - 1) * 2))
+                    if act_b == b"M":
+                        if btn == 0:
+                            spawn_nutrient(mx, my, val=240.0)
+                            for _ in range(8):
+                                splat(mx + random.uniform(-2, 2), my + random.uniform(-2, 2), 220, rad=2.5, tint=4)
+                        elif btn == 2:
+                            init_colony(mx, my)
+                        elif btn == 64:
+                            set_theme(theme_idx - 1)
+                        elif btn == 65:
+                            set_theme(theme_idx + 1)
+                cleaned = ansi_re.sub(b"", mouse_re.sub(b"", data))
+                for ch in cleaned:
+                    if ch in (ord("q"), ord("Q"), 3):
+                        running = False; break
+                    elif ch in (ord("c"), ord("C"), ord(" ")):
+                        set_theme(theme_idx + 1)
+                    elif ch in (ord("f"), ord("F")):
+                        spawn_nutrient(random.uniform(w * 0.2, w * 0.8), random.uniform(h * 0.2, h * 0.8), val=220.0)
+                    elif ch in (ord("m"), ord("M")):
+                        if len(mushrooms) < 64:
+                            mushrooms.append(Mushroom(random.uniform(w * 0.15, w * 0.85), random.uniform(h * 0.35, h * 0.85)))
+                    elif ch in (ord("n"), ord("N"), ord("r"), ord("R")):
+                        reset_world()
+                    elif ch in (ord("p"), ord("P")):
+                        paused = not paused
+                    elif ch in (ord("+"), ord("=")):
+                        sim_speed = min(3.0, sim_speed + 0.25)
+                    elif ch in (ord("-"), ord("_")):
+                        sim_speed = max(0.2, sim_speed - 0.25)
+                if not running:
+                    break
+    finally:
+        sys.stdout.write("\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?25h\x1b[0m\x1b[?1049l")
+        sys.stdout.flush()
+        if is_tty and old_tty is not None:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old_tty)
+
+
+if __name__ == "__main__":
+    main()

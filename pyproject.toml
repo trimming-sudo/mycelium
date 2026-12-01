@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mycelium-term"
+version = "2.1.0"
+description = "Procedural living fungal network, bioluminescent pulses & fruiting bodies for the terminal"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "trimming-sudo"}]
+keywords = [
+  "terminal",
+  "screensaver",
+  "mycelium",
+  "mushrooms",
+  "nature",
+  "eye-candy",
+  "unixporn",
+  "tui",
+]
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "Operating System :: POSIX",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Artistic Software",
+  "Topic :: Terminals",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/trimming-sudo/mycelium"
+Repository = "https://github.com/trimming-sudo/mycelium"
+Issues = "https://github.com/trimming-sudo/mycelium/issues"
+
+[project.scripts]
+mycelium = "mycelium:main"
+
+[tool.setuptools]
+py-modules = ["mycelium"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E701", "E702", "E501"]
