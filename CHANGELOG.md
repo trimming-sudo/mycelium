@@ -4,6 +4,34 @@ All notable changes to mycelium are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-04
+
+### Added
+
+- `aurora`, a new default theme with a violet-to-cyan glow and mint highlights.
+- Theme picker overlay (`t`, `Tab`, or `--menu`) with live previews, color
+  swatches, arrow-key navigation and scroll windowing for short terminals.
+- Help overlay (`?` or `h`) listing every control.
+- Left and right arrow keys cycle themes outside the menu.
+- `--menu` flag to open the picker on start.
+- Animated `docs/demo.gif` in the README, recorded from a real terminal session.
+
+### Changed
+
+- The default theme is now `aurora` instead of `pandora`.
+- Arrow keys and mouse events are now parsed from a small input buffer, so
+  escape sequences split across reads are handled correctly.
+- While a menu is open, clicks no longer drop food, plant colonies or change the
+  theme by accident; the wheel scrolls the theme list instead.
+
+### Fixed
+
+- The theme picker no longer leaves an undrawn row or overlaps its hint with the
+  bottom border.
+- Closing a menu now triggers a full redraw, so no menu cells linger over the
+  network.
+- `Esc` is distinguished from arrow-key prefixes without losing either one.
+
 ## [2.3.0] - 2026-12-01
 
 ### Added
@@ -62,6 +90,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Mouse controls, keyboard controls, transparent background and 24-bit color.
 - Packaging metadata, unit tests, CI and documentation.
 
+[2.4.0]: https://github.com/trimming-sudo/mycelium/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/trimming-sudo/mycelium/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/trimming-sudo/mycelium/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/trimming-sudo/mycelium/releases/tag/v2.1.0

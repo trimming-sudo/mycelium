@@ -48,6 +48,9 @@ class ThemeTests(unittest.TestCase):
     def test_theme_names_match_themes(self):
         self.assertEqual(set(mycelium.THEME_NAMES), set(mycelium.THEMES))
 
+    def test_default_theme_is_aurora(self):
+        self.assertEqual(mycelium.THEME_NAMES[0], "aurora")
+
     def test_every_theme_is_complete(self):
         for name, theme in mycelium.THEMES.items():
             with self.subTest(theme=name):
@@ -129,6 +132,11 @@ class CliTests(unittest.TestCase):
     def test_seed_option(self):
         result = self.run_cli("--seed", "42", "--list")
         self.assertEqual(result.returncode, 0)
+
+    def test_menu_option(self):
+        result = self.run_cli("--menu", "--list")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("aurora", result.stdout)
 
     @unittest.skipUnless(os.name == "posix", "needs a POSIX terminal")
     def test_theme_names_are_case_insensitive(self):

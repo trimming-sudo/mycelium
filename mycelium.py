@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mycelium — living fungal network, fruiting bodies & bioluminescent pulses."""
 
-__version__ = "2.3.0"
+__version__ = "2.4.0"
 
 import argparse
 import math
@@ -20,6 +20,13 @@ except ImportError:  # pragma: no cover - Windows has no termios
     termios = None
 
 THEMES = {
+    "aurora": dict(
+        ramp=[(10, 8, 26), (58, 28, 110), (70, 120, 225), (94, 240, 220), (238, 255, 252)],
+        pulse=(150, 255, 238),
+        mush=((110, 90, 245), (110, 240, 225), (245, 255, 255)),
+        spore=(120, 255, 200),
+        food=(255, 150, 220),
+    ),
     "pandora": dict(
         ramp=[(8, 12, 28), (14, 52, 95), (25, 175, 185), (85, 245, 225), (235, 255, 250)],
         pulse=(120, 255, 245),
@@ -216,9 +223,9 @@ def main():
     p.add_argument(
         "-t",
         "--theme",
-        default="pandora",
+        default="aurora",
         metavar="NAME",
-        help="color theme, or 'random' (default: pandora)",
+        help="color theme, or 'random' (default: aurora)",
     )
     p.add_argument(
         "-s",
@@ -238,6 +245,7 @@ def main():
         "--seed", type=int, default=None, metavar="N", help="random seed for a reproducible colony"
     )
     p.add_argument("--no-mouse", action="store_true", help="do not capture the mouse")
+    p.add_argument("--menu", action="store_true", help="open the theme picker on start")
     p.add_argument("--list", action="store_true", help="print theme names and exit")
     p.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
     args = p.parse_args()
@@ -407,7 +415,11 @@ def main():
             )
 
     mouse_re = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
-    ansi_re = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")
+    ansi_re = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z~]")
+
+    menu = None
+    menu_idx = theme_idx
+    menu_theme = theme_idx
 
     def set_theme(idx):
         nonlocal theme_idx, theme, fg_luts, bg_luts, prev_screen
@@ -415,6 +427,166 @@ def main():
         theme = THEMES[THEME_NAMES[theme_idx]]
         fg_luts, bg_luts = build_luts(theme)
         prev_screen = [None] * (cols * rows)
+
+    def open_menu(kind):
+        nonlocal menu, menu_idx, menu_theme
+        menu = kind
+        menu_idx = theme_idx
+        menu_theme = theme_idx
+
+    def close_menu(apply):
+        nonlocal menu
+        if menu is None:
+            return
+        if apply and menu == "themes":
+            set_theme(menu_idx)
+        else:
+            set_theme(menu_theme)
+        menu = None
+
+    def menu_move(delta):
+        nonlocal menu_idx
+        if menu != "themes":
+            return
+        menu_idx = (menu_idx + delta) % len(THEME_NAMES)
+        set_theme(menu_idx)
+
+    def draw_overlay(out):
+        if menu is None:
+            return
+
+        menu_bg = (13, 16, 24)
+        sel_bg = (24, 60, 68)
+        border = (92, 214, 202)
+        title_c = (236, 250, 255)
+        text_c = (158, 170, 186)
+        sel_c = (255, 255, 255)
+        hint_c = (106, 118, 134)
+
+        def sgr(color, layer):
+            return f"\x1b[{layer};2;{color[0]};{color[1]};{color[2]}m"
+
+        def bright(color, factor=1.18):
+            return tuple(min(255, int(v * factor)) for v in color)
+
+        inner = max(12, min(44, cols - 4))
+        width = inner + 2
+        left = max(1, (cols - width) // 2 + 1)
+
+        if menu == "themes":
+            entries = [(name, THEMES[name]) for name in THEME_NAMES]
+            title = " Themes "
+            hint = " ↑↓ choose   enter apply   esc cancel "
+        else:
+            entries = [
+                ("t / Tab", "theme picker"),
+                ("?", "this help"),
+                ("f", "food: rally the whole web"),
+                ("m", "sprout a mushroom"),
+                ("c / Space", "next theme"),
+                ("← / →", "previous / next theme"),
+                ("n / r", "new world"),
+                ("+ / -", "speed up / slow down"),
+                ("p", "pause"),
+                ("click", "drop food"),
+                ("right click", "plant a colony"),
+                ("wheel", "change theme"),
+                ("q / Esc", "quit"),
+            ]
+            title = " Controls "
+            hint = " ? or esc to close "
+
+        show = max(2, min(len(entries), rows - 7))
+        if menu == "themes":
+            start = max(0, min(menu_idx - show // 2, len(entries) - show))
+            shown = list(enumerate(entries))[start : start + show]
+        else:
+            shown = list(enumerate(entries))[:show]
+
+        height = show + 6
+        top = max(1, (rows - height) // 2 + 1)
+
+        def box_row(r, parts, bg, border_fg=border):
+            text = sgr(bg, 48) + sgr(border_fg, 38) + "│"
+            used = 0
+            for chunk, fg in parts:
+                room = inner - used
+                if room <= 0:
+                    break
+                chunk = chunk[:room]
+                used += len(chunk)
+                text += sgr(fg or text_c, 38) + chunk
+            if used < inner:
+                text += sgr(text_c, 38) + " " * (inner - used)
+            text += sgr(border_fg, 38) + "│\x1b[0m"
+            out.append(f"\x1b[{r};{left}H{text}")
+
+        out.append(
+            f"\x1b[{top};{left}H{sgr(menu_bg, 48)}{sgr(border, 38)}"
+            + "┌"
+            + "─" * inner
+            + "┐\x1b[0m"
+        )
+
+        pad = max(0, (inner - len(title)) // 2)
+        title_parts = [
+            (" " * pad, None),
+            (title, title_c),
+        ]
+        box_row(top + 1, title_parts, menu_bg)
+        box_row(top + 2, [("", None)], menu_bg)
+
+        for row, (idx, entry) in enumerate(shown):
+            r = top + 3 + row
+            if menu == "themes":
+                name, theme_data = entry
+                selected = idx == menu_idx
+                marker = "▶ " if selected else "  "
+                name_c = sel_c if selected else text_c
+                dots = [
+                    bright(theme_data["ramp"][2]),
+                    bright(theme_data["ramp"][3]),
+                    bright(theme_data["pulse"]),
+                    bright(theme_data["food"]),
+                ]
+                parts = [
+                    (marker, border if selected else hint_c),
+                    (name.ljust(12), name_c),
+                    ("  ", None),
+                ]
+                for j, dot in enumerate(dots):
+                    if j:
+                        parts.append((" ", None))
+                    parts.append(("●", dot))
+                box_row(r, parts, sel_bg if selected else menu_bg)
+            else:
+                key, desc = entry
+                parts = [
+                    ("  ", None),
+                    (key.ljust(11), border),
+                    (desc, text_c),
+                ]
+                box_row(r, parts, menu_bg)
+
+        box_row(top + 3 + show, [("", None)], menu_bg)
+        hint_pad = max(0, (inner - len(hint)) // 2)
+        box_row(
+            top + 4 + show,
+            [(" " * hint_pad, None), (hint, hint_c)],
+            menu_bg,
+        )
+        out.append(
+            f"\x1b[{top + height - 1};{left}H{sgr(menu_bg, 48)}{sgr(border, 38)}"
+            + "└"
+            + "─" * inner
+            + "┘\x1b[0m"
+        )
+
+    if args.menu:
+        open_menu("themes")
+
+    pending = b""
+    esc_at = 0.0
 
     try:
         if is_tty:
@@ -764,7 +936,8 @@ def main():
                             last_bg = bg
                         append("▀")
                     last_idx = cidx
-            if len(out) > 1:
+            if len(out) > 1 or menu is not None:
+                draw_overlay(out)
                 append("\x1b[0m")
                 try:
                     sys.stdout.buffer.write(
@@ -792,36 +965,96 @@ def main():
                 if not data:
                     running = False
                     break
-                if data == b"\x1b":
-                    more, _, _ = select.select([fd], [], [], 0.006)
-                    if not more:
-                        running = False
-                        break
-                    extra = os.read(fd, 4096)
-                    if not extra:
-                        running = False
-                        break
-                    data += extra
+                data = pending + data
+                pending = b""
+
                 for btn_b, xb, yb, act_b in mouse_re.findall(data):
+                    if act_b != b"M":
+                        continue
                     btn = int(btn_b)
                     mx = max(0, min(w - 1, int(xb) - 1))
                     my = max(0, min(h - 1, (int(yb) - 1) * 2))
-                    if act_b == b"M":
-                        if btn == 0:
-                            drop_food(mx, my)
-                        elif btn == 2:
-                            init_colony(mx, my)
-                        elif btn == 64:
-                            set_theme(theme_idx - 1)
-                        elif btn == 65:
+                    if menu == "themes" and btn in (64, 65):
+                        menu_move(-1 if btn == 64 else 1)
+                    elif menu is not None:
+                        continue
+                    elif btn == 0:
+                        drop_food(mx, my)
+                    elif btn == 2:
+                        init_colony(mx, my)
+                    elif btn == 64:
+                        set_theme(theme_idx - 1)
+                    elif btn == 65:
+                        set_theme(theme_idx + 1)
+
+                for _params, final in re.findall(rb"\x1b\[([0-9;<=>?]*)([A-Za-z~])", data):
+                    if menu == "themes":
+                        if final == b"A":
+                            menu_move(-1)
+                        elif final == b"B":
+                            menu_move(1)
+                        elif final == b"C":
+                            menu_move(1)
+                        elif final == b"D":
+                            menu_move(-1)
+                    elif menu is None:
+                        if final == b"C":
                             set_theme(theme_idx + 1)
+                        elif final == b"D":
+                            set_theme(theme_idx - 1)
+
+                # Keep a trailing, possibly incomplete escape sequence for the
+                # next read so split arrows and mouse events are not lost.
+                tail = re.search(rb"\x1b(\[[0-9;<=>?]*|[O])?$", data)
+                if tail:
+                    pending = data[tail.start() :]
+                    data = data[: tail.start()]
+                    if len(pending) > 64:
+                        pending = b""
+
                 cleaned = ansi_re.sub(b"", mouse_re.sub(b"", data))
                 for ch in cleaned:
+                    if menu == "themes":
+                        if ch == 3:
+                            running = False
+                            break
+                        if ch in (27, ord("q"), ord("Q")):
+                            close_menu(False)
+                        elif ch in (9, ord("t"), ord("T"), 13, 10, 32):
+                            close_menu(True)
+                        elif ch in (ord("k"), ord("K")):
+                            menu_move(-1)
+                        elif ch in (ord("j"), ord("J")):
+                            menu_move(1)
+                        continue
+                    if menu == "help":
+                        if ch == 3:
+                            running = False
+                            break
+                        if ch in (
+                            27,
+                            13,
+                            10,
+                            32,
+                            ord("q"),
+                            ord("Q"),
+                            ord("?"),
+                            ord("h"),
+                            ord("H"),
+                        ):
+                            close_menu(False)
+                        continue
                     if ch in (ord("q"), ord("Q"), 3):
                         running = False
                         break
+                    elif ch in (ord("t"), ord("T"), 9):
+                        open_menu("themes")
+                    elif ch in (ord("?"), ord("h"), ord("H")):
+                        open_menu("help")
                     elif ch in (ord("c"), ord("C"), ord(" ")):
                         set_theme(theme_idx + 1)
+                    elif ch in (13, 10):
+                        pass
                     elif ch in (ord("f"), ord("F")):
                         drop_food(
                             random.uniform(w * 0.2, w * 0.8),
@@ -846,6 +1079,19 @@ def main():
                         sim_speed = max(0.2, sim_speed - 0.25)
                 if not running:
                     break
+
+            if pending == b"\x1b":
+                if not esc_at:
+                    esc_at = time.monotonic()
+                elif time.monotonic() - esc_at > 0.05:
+                    if menu is not None:
+                        close_menu(False)
+                    else:
+                        running = False
+                    pending = b""
+                    esc_at = 0.0
+            else:
+                esc_at = 0.0
     finally:
         try:
             sys.stdout.write("\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?25h\x1b[0m\x1b[?1049l")
