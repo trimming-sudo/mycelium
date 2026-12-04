@@ -23,6 +23,34 @@ https://raw.githubusercontent.com/trimming-sudo/mycelium/main/docs/promo-square.
 https://raw.githubusercontent.com/trimming-sudo/mycelium/main/docs/social-preview.png
 ```
 
+## Alt text
+
+Use this when a platform asks for an image description.
+
+**demo-social.gif**
+
+```
+Animated terminal recording: a glowing cyan and violet fungal network grows
+across a dark background. Pink food dots appear and the threads rush toward
+them, branching and fusing into a dense web.
+```
+
+**social-preview.png**
+
+```
+Dark card with the word mycelium and a mushroom emoji. The tagline reads "A
+living, glowing fungal network that grows in your terminal." On the right is a
+terminal screenshot of the cyan network, and below it the install command and
+the GitHub URL.
+```
+
+**promo-square.png**
+
+```
+Square version of the mycelium card: a large terminal screenshot of the glowing
+network on top, and the title, tagline, feature chips and GitHub URL below.
+```
+
 ## Positioning
 
 **One line (EN):** A living, glowing fungal network that grows in your terminal.
