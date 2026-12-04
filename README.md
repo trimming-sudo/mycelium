@@ -240,7 +240,8 @@ mycelium --list
 
 The demo GIF is generated from a real pty session, rendered cell by cell and
 encoded with ffmpeg. The recorder lives outside the repo; only the result is
-committed in `docs/demo.gif`.
+committed in `docs/demo.gif`. A shorter social cut, preview cards and launch
+copy live in [`docs/promo.md`](docs/promo.md).
 
 ## License
 
