@@ -154,6 +154,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Mouse controls, keyboard controls, transparent background and 24-bit color.
 - Packaging metadata, unit tests, CI and documentation.
 
+[2.6.0]: https://github.com/trimming-sudo/mycelium/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/trimming-sudo/mycelium/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/trimming-sudo/mycelium/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/trimming-sudo/mycelium/compare/v2.3.0...v2.4.0
