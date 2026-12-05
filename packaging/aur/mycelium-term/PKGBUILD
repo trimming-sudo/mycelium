@@ -1,0 +1,25 @@
+# Maintainer: trimming-sudo <trimming-sudo@users.noreply.github.com>
+pkgname=mycelium-term
+pkgver=2.5.0
+pkgrel=1
+pkgdesc="A living, glowing fungal network that grows in your terminal"
+arch=('any')
+url="https://github.com/trimming-sudo/mycelium"
+license=('MIT')
+depends=('python')
+makedepends=('python-build' 'python-installer' 'python-wheel')
+source=("mycelium_term-$pkgver.tar.gz::$url/releases/download/v$pkgver/mycelium_term-$pkgver.tar.gz")
+sha256sums=('db4b4c6aeb32ae1afd3d6261eaa668ebadb9c875353d15711936ceb309a855aa')
+
+build() {
+  cd "mycelium_term-$pkgver"
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  cd "mycelium_term-$pkgver"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 CHANGELOG.md "$pkgdir/usr/share/doc/$pkgname/CHANGELOG.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

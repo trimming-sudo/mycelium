@@ -1,0 +1,18 @@
+pkgbase = mycelium-term-git
+	pkgdesc = A living, glowing fungal network that grows in your terminal (git)
+	pkgver = r0.0000000
+	pkgrel = 1
+	url = https://github.com/trimming-sudo/mycelium
+	arch = any
+	license = MIT
+	makedepends = git
+	makedepends = python-build
+	makedepends = python-installer
+	makedepends = python-wheel
+	depends = python
+	provides = mycelium-term
+	conflicts = mycelium-term
+	source = git+https://github.com/trimming-sudo/mycelium.git
+	sha256sums = SKIP
+
+pkgname = mycelium-term-git

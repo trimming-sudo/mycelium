@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mycelium — living fungal network, fruiting bodies & bioluminescent pulses."""
 
-__version__ = "2.4.0"
+__version__ = "2.5.0"
 
 import argparse
 import math
@@ -14,10 +14,17 @@ import signal
 import sys
 import time
 
+IS_WINDOWS = sys.platform == "win32"
+
 try:
     import termios
 except ImportError:  # pragma: no cover - Windows has no termios
     termios = None
+
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX has no msvcrt
+    msvcrt = None
 
 THEMES = {
     "aurora": dict(
@@ -147,28 +154,137 @@ def build_luts(theme):
     return fg, bg
 
 
-def farthest_spot(sites, w, h, tries=32, margin=3.0):
-    """Pick a point as far as possible from the existing colony sites.
+def farthest_spot(sites, w, h, tries=32, margin=3.0, cluster=1.0):
+    """Pick a point for the next colony.
 
-    Several random candidates are scored by their distance to the nearest
-    colony.  Keeping the best one spreads new colonies across the whole
-    terminal instead of stacking them on top of each other.
+    With ``cluster=1`` this is the classic farthest-point sampling: several
+    random candidates are scored by their distance to the nearest colony, so
+    new colonies spread across the terminal.  Lower values widen the search
+    (looser colonies); higher values bias the choice towards the closest
+    candidate, which packs new colonies next to the old ones.
     """
     if not sites:
         return (
             random.uniform(w * 0.15, w * 0.85),
             random.uniform(h * 0.15, h * 0.85),
         )
+    cluster = max(0.0, min(2.0, cluster))
+    if cluster < 1.0:
+        tries = max(1, round(tries * (1.0 + 1.5 * (1.0 - cluster))))
     best = (w * 0.5, h * 0.5)
-    best_d = -1.0
+    best_score = -math.inf
     x_hi, y_hi = max(margin, w - margin), max(margin, h - margin)
+    blend = max(0.0, cluster - 1.0)
     for _ in range(tries):
         x = random.uniform(margin, x_hi)
         y = random.uniform(margin, y_hi)
         d = min((x - sx) ** 2 + (y - sy) ** 2 for sx, sy in sites)
-        if d > best_d:
-            best_d, best = d, (x, y)
+        score = d * (1.0 - 2.0 * blend)
+        if score > best_score:
+            best_score, best = score, (x, y)
     return best
+
+
+def colony_target(area, cluster=1.0):
+    """How many colonies should share a screen of ``area`` cells."""
+    cluster = max(0.0, min(2.0, cluster))
+    base = max(2, min(6, area // 900))
+    if cluster <= 1.0:
+        factor = 0.6 + 0.4 * cluster
+    else:
+        factor = 1.0 + 0.5 * (cluster - 1.0)
+    return max(1, min(9, round(base * factor)))
+
+
+WINDOWS_KEYS = {
+    ("\x00", "H"): b"\x1b[A",
+    ("\x00", "P"): b"\x1b[B",
+    ("\x00", "K"): b"\x1b[D",
+    ("\x00", "M"): b"\x1b[C",
+    ("\xe0", "H"): b"\x1b[A",
+    ("\xe0", "P"): b"\x1b[B",
+    ("\xe0", "K"): b"\x1b[D",
+    ("\xe0", "M"): b"\x1b[C",
+}
+
+
+def translate_windows_key(prefix, key):
+    """Turn a two-byte Windows console key code into an ANSI sequence."""
+    return WINDOWS_KEYS.get((prefix, key), b"")
+
+
+def read_windows_input(timeout):
+    """Read whatever keys are available within ``timeout`` seconds.
+
+    ``msvcrt`` has no ``select``, so poll the console and translate the
+    two-byte codes Windows uses for arrows into the same escape sequences the
+    POSIX path sees.  Mouse reporting is not available through ``msvcrt``.
+    """
+    if msvcrt is None:  # pragma: no cover - only on exotic Python builds
+        time.sleep(max(0.0, timeout))
+        return b""
+    end = time.monotonic() + max(0.0, timeout)
+    data = bytearray()
+    while True:
+        while msvcrt.kbhit():
+            ch = msvcrt.getwch()
+            if ch in ("\x00", "\xe0"):
+                data += translate_windows_key(ch, msvcrt.getwch())
+                continue
+            data += ch.encode("utf-8", "replace")
+        if data or time.monotonic() >= end:
+            return bytes(data)
+        time.sleep(0.004)
+
+
+def enable_windows_console():
+    """Enable ANSI escape handling in the Windows console.
+
+    Returns the previous console modes so they can be restored, or ``None`` if
+    the process is not attached to a classic console (Windows Terminal still
+    understands the escapes, so this is not fatal).
+    """
+    if not IS_WINDOWS:  # pragma: no cover - exercised by the Windows CI job
+        return None
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.GetStdHandle.argtypes = [ctypes.c_uint32]
+        kernel32.GetStdHandle.restype = ctypes.c_void_p
+        kernel32.GetConsoleMode.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        kernel32.GetConsoleMode.restype = ctypes.c_int
+        kernel32.SetConsoleMode.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel32.SetConsoleMode.restype = ctypes.c_int
+
+        handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+        mode = ctypes.c_uint32()
+        if not handle or not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return None
+        old_mode = mode.value
+        # ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING
+        if not kernel32.SetConsoleMode(handle, old_mode | 0x0001 | 0x0004):
+            return None
+        return (handle, old_mode)
+    except Exception:  # pragma: no cover - defensive
+        return None
+
+
+def restore_windows_console(saved):
+    """Restore the console mode returned by :func:`enable_windows_console`."""
+    if not saved or not IS_WINDOWS:  # pragma: no cover - Windows only
+        return
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetConsoleMode.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel32.SetConsoleMode(saved[0], saved[1])
+    except Exception:  # pragma: no cover - defensive
+        pass
 
 
 class Tip:
@@ -242,6 +358,13 @@ def main():
         "--decay", type=float, default=1.0, metavar="X", help="fade rate, 0.2-3.0 (default: 1.0)"
     )
     p.add_argument(
+        "--cluster",
+        type=float,
+        default=1.0,
+        metavar="X",
+        help="colony spacing, 0.0 loose to 2.0 tight (default: 1.0)",
+    )
+    p.add_argument(
         "--seed", type=int, default=None, metavar="N", help="random seed for a reproducible colony"
     )
     p.add_argument("--no-mouse", action="store_true", help="do not capture the mouse")
@@ -262,7 +385,11 @@ def main():
     else:
         print(f"Unknown theme. Available: {', '.join(THEME_NAMES)}", file=sys.stderr)
         sys.exit(1)
-    if termios is None:
+    if IS_WINDOWS:
+        if msvcrt is None:  # pragma: no cover - only on exotic Python builds
+            print("mycelium needs Windows Terminal or a VT-capable console.", file=sys.stderr)
+            sys.exit(1)
+    elif termios is None:
         print("mycelium needs a POSIX terminal (Linux, macOS or WSL).", file=sys.stderr)
         sys.exit(1)
     if not sys.stdout.isatty():
@@ -273,6 +400,7 @@ def main():
     fg_luts, bg_luts = build_luts(theme)
     sim_speed = max(0.2, min(3.0, args.speed))
     decay_rate = max(0.2, min(3.0, args.decay))
+    cluster = max(0.0, min(2.0, args.cluster))
     target_dt = 1.0 / max(10, min(60, args.fps))
 
     running = True
@@ -281,12 +409,15 @@ def main():
         nonlocal running
         running = False
 
-    signal.signal(signal.SIGINT, stop)
-    signal.signal(signal.SIGTERM, stop)
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, stop)
+        except (AttributeError, OSError, ValueError):  # pragma: no cover - Windows quirks
+            pass
 
     is_tty = sys.stdin.isatty()
-    fd = sys.stdin.fileno() if is_tty else -1
-    old_tty = termios.tcgetattr(fd) if is_tty else None
+    fd = sys.stdin.fileno() if (is_tty and not IS_WINDOWS) else -1
+    old_tty = termios.tcgetattr(fd) if (is_tty and not IS_WINDOWS and termios is not None) else None
 
     cols, rows = shutil.get_terminal_size((80, 24))
     cols, rows = max(16, cols), max(8, rows)
@@ -300,17 +431,19 @@ def main():
     lure_nut = None
     lure_until = 0.0
     sim_t, last_t, paused = 0.0, time.monotonic(), False
+    toast_msg = ""
+    toast_until = 0.0
 
     def tip_limit():
         return max(12, min(48, (w * h) // 85))
 
     def target_colonies():
-        return max(2, min(6, (w * h) // 900))
+        return colony_target(w * h, cluster)
 
     def init_colony(cx=None, cy=None):
         nonlocal next_colony
         if cx is None or cy is None:
-            cx, cy = farthest_spot(list(colony_sites.values()), w, h)
+            cx, cy = farthest_spot(list(colony_sites.values()), w, h, cluster=cluster)
         cx = max(2.0, min(w - 2.0, cx))
         cy = max(2.0, min(h - 2.0, cy))
         cid = next_colony
@@ -355,6 +488,23 @@ def main():
             spawn_nutrient()
 
     reset_world()
+
+    def show_toast(msg, seconds=1.6):
+        nonlocal toast_msg, toast_until
+        toast_msg = msg
+        toast_until = time.monotonic() + seconds
+
+    def set_cluster(value):
+        nonlocal cluster
+        cluster = round(max(0.0, min(2.0, value)), 1)
+        while len(colony_sites) > target_colonies():
+            cid = max(colony_sites)
+            del colony_sites[cid]
+            tips[:] = [tip for tip in tips if tip.colony != cid]
+        if len(colony_sites) < target_colonies() and len(tips) < tip_limit():
+            init_colony()
+        label = "loose" if cluster < 0.9 else ("tight" if cluster > 1.1 else "balanced")
+        show_toast(f"cluster {cluster:.1f} · {label}")
 
     def splat(cx, cy, val, rad=1.2, tint=0, grow=False):
         x0, x1 = max(0, int(cx - rad)), min(w, int(cx + rad) + 1)
@@ -485,11 +635,11 @@ def main():
                 ("m", "sprout a mushroom"),
                 ("c / Space", "next theme"),
                 ("← / →", "previous / next theme"),
+                ("[ / ]", "looser / tighter colonies"),
                 ("n / r", "new world"),
                 ("+ / -", "speed up / slow down"),
                 ("p", "pause"),
-                ("click", "drop food"),
-                ("right click", "plant a colony"),
+                ("mouse", "left: food, right: colony"),
                 ("wheel", "change theme"),
                 ("q / Esc", "quit"),
             ]
@@ -587,16 +737,20 @@ def main():
 
     pending = b""
     esc_at = 0.0
+    old_console = None
 
     try:
         if is_tty:
-            raw = termios.tcgetattr(fd)
-            raw[3] &= ~(termios.ECHO | termios.ICANON | termios.IEXTEN | termios.ISIG)
-            raw[0] &= ~(termios.IXON | termios.ICRNL)
-            raw[6][termios.VMIN] = 0
-            raw[6][termios.VTIME] = 0
-            termios.tcsetattr(fd, termios.TCSADRAIN, raw)
-        mouse_seq = "" if args.no_mouse else "\x1b[?1000h\x1b[?1006h"
+            if IS_WINDOWS:
+                old_console = enable_windows_console()
+            elif termios is not None:
+                raw = termios.tcgetattr(fd)
+                raw[3] &= ~(termios.ECHO | termios.ICANON | termios.IEXTEN | termios.ISIG)
+                raw[0] &= ~(termios.IXON | termios.ICRNL)
+                raw[6][termios.VMIN] = 0
+                raw[6][termios.VTIME] = 0
+                termios.tcsetattr(fd, termios.TCSADRAIN, raw)
+        mouse_seq = "" if (args.no_mouse or IS_WINDOWS) else "\x1b[?1000h\x1b[?1006h"
         sys.stdout.write(f"\x1b[?1049h\x1b[?25l{mouse_seq}\x1b[2J")
         sys.stdout.flush()
         next_frame = time.monotonic()
@@ -936,8 +1090,19 @@ def main():
                             last_bg = bg
                         append("▀")
                     last_idx = cidx
-            if len(out) > 1 or menu is not None:
+            if len(out) > 1 or menu is not None or toast_msg:
                 draw_overlay(out)
+                if toast_msg:
+                    text = f" {toast_msg} "
+                    if time.monotonic() < toast_until:
+                        out.append(
+                            "\x1b[1;1H\x1b[48;2;14;22;28m\x1b[38;2;150;240;225m" + text + "\x1b[0m"
+                        )
+                    else:
+                        out.append("\x1b[1;1H" + " " * len(text) + "\x1b[0m")
+                        for x in range(min(cols, len(text))):
+                            prev_screen[x] = None
+                        toast_msg = ""
                 append("\x1b[0m")
                 try:
                     sys.stdout.buffer.write(
@@ -958,13 +1123,22 @@ def main():
                 if not is_tty:
                     time.sleep(rem)
                     break
-                rlist, _, _ = select.select([fd], [], [], rem)
-                if not rlist:
-                    break
-                data = os.read(fd, 4096)
-                if not data:
-                    running = False
-                    break
+                if IS_WINDOWS:
+                    try:
+                        data = read_windows_input(rem)
+                    except KeyboardInterrupt:  # pragma: no cover - Windows only
+                        running = False
+                        break
+                    if not data:
+                        break
+                else:
+                    rlist, _, _ = select.select([fd], [], [], rem)
+                    if not rlist:
+                        break
+                    data = os.read(fd, 4096)
+                    if not data:
+                        running = False
+                        break
                 data = pending + data
                 pending = b""
 
@@ -1053,6 +1227,10 @@ def main():
                         open_menu("help")
                     elif ch in (ord("c"), ord("C"), ord(" ")):
                         set_theme(theme_idx + 1)
+                    elif ch in (ord("["), ord("{")):
+                        set_cluster(cluster - 0.1)
+                    elif ch in (ord("]"), ord("}")):
+                        set_cluster(cluster + 0.1)
                     elif ch in (13, 10):
                         pass
                     elif ch in (ord("f"), ord("F")):
@@ -1107,7 +1285,9 @@ def main():
                 sys.stdout = open(os.devnull, "w")
             except OSError:
                 pass
-        if is_tty and old_tty is not None:
+        if IS_WINDOWS:
+            restore_windows_console(old_console)
+        elif is_tty and old_tty is not None and termios is not None:
             try:
                 termios.tcsetattr(fd, termios.TCSADRAIN, old_tty)
             except Exception:

@@ -103,6 +103,60 @@ class SpreadTests(unittest.TestCase):
         self.assertEqual(tip.colony, 0)
 
 
+class ClusterTests(unittest.TestCase):
+    def test_colony_target_scales_with_cluster(self):
+        loose = mycelium.colony_target(6000, 0.0)
+        balanced = mycelium.colony_target(6000, 1.0)
+        tight = mycelium.colony_target(6000, 2.0)
+        self.assertLess(loose, balanced)
+        self.assertGreater(tight, balanced)
+
+    def test_colony_target_is_bounded(self):
+        for area in (1, 100, 1000, 100000):
+            for cluster in (-1.0, 0.0, 1.0, 2.0, 3.0):
+                with self.subTest(area=area, cluster=cluster):
+                    self.assertGreaterEqual(mycelium.colony_target(area, cluster), 1)
+                    self.assertLessEqual(mycelium.colony_target(area, cluster), 9)
+
+    def test_tight_cluster_picks_a_nearer_spot(self):
+        import random
+
+        sites = [(10.0, 10.0)]
+        random.seed(7)
+        loose = mycelium.farthest_spot(sites, 80, 48, tries=16, cluster=1.0)
+        random.seed(7)
+        tight = mycelium.farthest_spot(sites, 80, 48, tries=16, cluster=2.0)
+        loose_d = ((loose[0] - 10) ** 2 + (loose[1] - 10) ** 2) ** 0.5
+        tight_d = ((tight[0] - 10) ** 2 + (tight[1] - 10) ** 2) ** 0.5
+        self.assertLess(tight_d, loose_d)
+
+    def test_windows_arrow_translation(self):
+        self.assertEqual(mycelium.translate_windows_key("\xe0", "H"), b"\x1b[A")
+        self.assertEqual(mycelium.translate_windows_key("\x00", "P"), b"\x1b[B")
+        self.assertEqual(mycelium.translate_windows_key("\xe0", "K"), b"\x1b[D")
+        self.assertEqual(mycelium.translate_windows_key("\x00", "M"), b"\x1b[C")
+        self.assertEqual(mycelium.translate_windows_key("\xe0", "Q"), b"")
+
+    def test_read_windows_input_translates_arrows(self):
+        class FakeConsole:
+            def __init__(self, keys):
+                self.keys = list(keys)
+
+            def kbhit(self):
+                return bool(self.keys)
+
+            def getwch(self):
+                return self.keys.pop(0)
+
+        original = mycelium.msvcrt
+        mycelium.msvcrt = FakeConsole(["\xe0", "H", "\x00", "P", "q"])
+        try:
+            data = mycelium.read_windows_input(0.1)
+        finally:
+            mycelium.msvcrt = original
+        self.assertEqual(data, b"\x1b[A\x1b[Bq")
+
+
 class CliTests(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run(
@@ -135,6 +189,11 @@ class CliTests(unittest.TestCase):
 
     def test_menu_option(self):
         result = self.run_cli("--menu", "--list")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("aurora", result.stdout)
+
+    def test_cluster_option(self):
+        result = self.run_cli("--cluster", "1.5", "--list")
         self.assertEqual(result.returncode, 0)
         self.assertIn("aurora", result.stdout)
 

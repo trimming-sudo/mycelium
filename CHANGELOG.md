@@ -4,6 +4,39 @@ All notable changes to mycelium are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-05
+
+### Added
+
+- `--cluster X` controls colony spacing from `0.0` (far apart) to `2.0`
+  (huddled together), with `1.0` as the balanced default.
+- `[` and `]` change colony spacing live; a short toast shows the new value.
+- Colony count and farthest-point placement both follow the cluster setting, so
+  the change is visible immediately.
+- Native Windows support through `msvcrt` and virtual-terminal processing:
+  keyboard input, arrows, themes, menus, resize polling and truecolor in
+  Windows Terminal.
+- AUR packaging: `mycelium-term` and `mycelium-term-git` PKGBUILDs, `.SRCINFO`
+  instructions and a local `yay -Bi` install path.
+- Windows PowerShell installer and Windows setup notes.
+- Windows CI job alongside the Linux test matrix.
+
+### Changed
+
+- The help overlay now lists the colony-spacing keys.
+- Mouse capture is skipped on native Windows, where the console API does not
+  expose mouse events.
+- Signal handlers and console restoration are guarded for Windows.
+- README install, requirements, options and troubleshooting sections cover
+  AUR and Windows.
+
+### Fixed
+
+- Lowering `--cluster` at runtime removes excess colony sites and their tips
+  instead of leaving the old count behind.
+- Windows no longer exits with the POSIX-terminal error, and the original
+  console mode is restored on exit.
+
 ## [2.4.0] - 2026-12-04
 
 ### Added
@@ -90,6 +123,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Mouse controls, keyboard controls, transparent background and 24-bit color.
 - Packaging metadata, unit tests, CI and documentation.
 
+[2.5.0]: https://github.com/trimming-sudo/mycelium/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/trimming-sudo/mycelium/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/trimming-sudo/mycelium/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/trimming-sudo/mycelium/compare/v2.1.0...v2.2.0

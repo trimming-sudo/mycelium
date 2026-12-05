@@ -1,6 +1,6 @@
 # mycelium promo kit
 
-Ready-to-post copy and assets for launching **mycelium 2.4.0**. Everything here
+Ready-to-post copy and assets for launching **mycelium 2.5.0**. Everything here
 is written to be pasted as-is; replace the `<...>` placeholders with your setup.
 
 The only thing this kit cannot do is press publish. Post from your own accounts
@@ -69,9 +69,12 @@ dependencies, 12 themes, mouse support and a live theme picker.
 - 12 themes: aurora, pandora, cordyceps, amethyst, catppuccin, tokyonight,
   toxic, crimson, nord, gruvbox, dracula, solarized
 - live theme picker with color swatches and arrow-key preview
+- adjustable colony spacing with `--cluster` and `[` / `]`
 - food rallies every tip at 2.3× speed
 - mushrooms, drifting spores, decay and re-colonisation
 - transparent background, tmux and tiling-WM friendly
+- native Windows support in Windows Terminal (keyboard only)
+- installable with pipx on every platform and with `yay` on Arch
 - `--seed` for reproducible runs, MIT license
 
 ---
@@ -338,7 +341,7 @@ pipx install git+https://github.com/trimming-sudo/mycelium.git
 mycelium
 
 Демо и исходники: https://github.com/trimming-sudo/mycelium
-Релиз 2.4.0: https://github.com/trimming-sudo/mycelium/releases/tag/v2.4.0
+Релиз 2.5.0: https://github.com/trimming-sudo/mycelium/releases/tag/v2.5.0
 ```
 
 **Короткая версия для чатов**
@@ -464,6 +467,6 @@ can copy it.
 ## What to measure
 
 - GitHub **Insights → Traffic**: views, clones, referrers.
-- Stars and release asset downloads (`mycelium_term-2.4.0*`).
+- Stars and release asset downloads (`mycelium_term-2.5.0*`).
 - Which platform sent the most referrers in the first 48 hours.
 - Comments asking for the same feature twice — that is your next release.
