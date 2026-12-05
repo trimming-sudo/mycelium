@@ -4,6 +4,29 @@ All notable changes to mycelium are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-05
+
+### Added
+
+- A settings panel (`S` or `--settings`) for changing theme, colony spacing,
+  growth speed, decay and target FPS live, with `Enter` to save and `Esc` to
+  cancel.
+- Saved settings in the per-user config file (`~/.config/mycelium/config.json`
+  on POSIX, `%APPDATA%\mycelium\config.json` on Windows), loaded on startup.
+- `--no-config` to ignore saved settings for one run.
+- Presets `calm`, `balanced`, `bloom` and `chaos`, selectable with
+  `--preset NAME` or from the settings panel.
+- PNG snapshots with `s`: the current frame is written as a 4× upscaled image
+  using only the standard library.
+- `--list` now prints preset names as well as theme names.
+- Unit tests for the PNG writer, preset data and config round-tripping.
+
+### Changed
+
+- Command-line defaults are resolved after reading the config file, so saved
+  settings apply automatically while explicit flags still take precedence.
+- The help overlay lists the settings panel and snapshot keys.
+
 ## [2.5.1] - 2026-12-05
 
 ### Fixed

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """mycelium — living fungal network, fruiting bodies & bioluminescent pulses."""
 
-__version__ = "2.5.1"
+__version__ = "2.6.0"
 
 import argparse
+import json
 import math
 import os
 import random
@@ -11,8 +12,11 @@ import re
 import select
 import shutil
 import signal
+import struct
 import sys
 import time
+import zlib
+from pathlib import Path
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -113,6 +117,15 @@ THEMES = {
     ),
 }
 THEME_NAMES = list(THEMES.keys())
+
+PRESETS = {
+    "calm": {"speed": 0.7, "decay": 0.6, "cluster": 0.5},
+    "balanced": {"speed": 1.0, "decay": 1.0, "cluster": 1.0},
+    "bloom": {"speed": 1.5, "decay": 0.7, "cluster": 1.3},
+    "chaos": {"speed": 2.2, "decay": 2.0, "cluster": 1.8},
+}
+
+SETTINGS_ROWS = ("preset", "theme", "cluster", "speed", "decay", "fps")
 FRESH = 2.5  # seconds before a hypha cell can be fused into
 
 
@@ -139,19 +152,94 @@ def color_lut(c):
     return make_lut([scale(c, 0.05), scale(c, 0.45), c, mix(c, (255, 255, 255), 0.6)])
 
 
-def build_luts(theme):
-    luts = [
+def build_rgb_luts(theme):
+    """Raw RGB color tables for each layer, shared by the terminal and PNGs."""
+    return [
         make_lut(theme["ramp"]),
         color_lut(theme["pulse"]),
         make_lut([scale(theme["mush"][0], 0.08), *theme["mush"]]),
         color_lut(theme["spore"]),
         color_lut(theme["food"]),
     ]
+
+
+def build_luts(theme):
+    luts = build_rgb_luts(theme)
     fg, bg = [], []
     for lut in luts:
         fg.append([f"\x1b[38;2;{r};{g};{b}m" for r, g, b in lut])
         bg.append([f"\x1b[48;2;{r};{g};{b}m" for r, g, b in lut])
     return fg, bg
+
+
+def write_png(path, width, height, rows):
+    """Write an 8-bit RGB PNG using only the standard library.
+
+    ``rows`` is an iterable of byte strings, three bytes per pixel.  The
+    renderer feeds it one scanline at a time, so snapshots of large terminals
+    do not need a third-party imaging library.
+    """
+    raw = bytearray()
+    for row in rows:
+        raw.append(0)  # filter type 0 (None)
+        raw.extend(row)
+    compressed = zlib.compress(bytes(raw), 6)
+
+    def chunk(tag, data):
+        return (
+            struct.pack(">I", len(data))
+            + tag
+            + data
+            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        )
+
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n")
+        fh.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)))
+        fh.write(chunk(b"IDAT", compressed))
+        fh.write(chunk(b"IEND", b""))
+
+
+def config_dir():
+    """Per-user configuration directory, following platform conventions."""
+    if IS_WINDOWS:
+        base = os.environ.get("APPDATA")
+        root = Path(base) if base else Path.home() / "AppData" / "Roaming"
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME")
+        root = Path(base) if base else Path.home() / ".config"
+    return root / "mycelium"
+
+
+def load_settings():
+    """Read saved settings, returning an empty dict when there is nothing usable."""
+    try:
+        data = json.loads((config_dir() / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_settings(data):
+    """Persist settings and report whether the write succeeded."""
+    path = config_dir() / "config.json"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except OSError:
+        return False
+    return True
+
+
+def clamp_float(value, low, high, fallback):
+    """Coerce a user or config value into a numeric range."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return fallback
+    if not math.isfinite(number):
+        return fallback
+    return max(low, min(high, number))
 
 
 def farthest_spot(sites, w, h, tries=32, margin=3.0, cluster=1.0):
@@ -339,7 +427,7 @@ def main():
     p.add_argument(
         "-t",
         "--theme",
-        default="aurora",
+        default=None,
         metavar="NAME",
         help="color theme, or 'random' (default: aurora)",
     )
@@ -347,37 +435,52 @@ def main():
         "-s",
         "--speed",
         type=float,
-        default=1.0,
+        default=None,
         metavar="X",
         help="growth speed, 0.2-3.0 (default: 1.0)",
     )
     p.add_argument(
-        "--fps", type=int, default=28, metavar="N", help="target frame rate, 10-60 (default: 28)"
+        "--fps", type=int, default=None, metavar="N", help="target frame rate, 10-60 (default: 28)"
     )
     p.add_argument(
-        "--decay", type=float, default=1.0, metavar="X", help="fade rate, 0.2-3.0 (default: 1.0)"
+        "--decay",
+        type=float,
+        default=None,
+        metavar="X",
+        help="fade rate, 0.2-3.0 (default: 1.0)",
     )
     p.add_argument(
         "--cluster",
         type=float,
-        default=1.0,
+        default=None,
         metavar="X",
         help="colony spacing, 0.0 loose to 2.0 tight (default: 1.0)",
+    )
+    p.add_argument(
+        "--preset",
+        choices=list(PRESETS),
+        default=None,
+        metavar="NAME",
+        help="start from a preset: " + ", ".join(PRESETS),
     )
     p.add_argument(
         "--seed", type=int, default=None, metavar="N", help="random seed for a reproducible colony"
     )
     p.add_argument("--no-mouse", action="store_true", help="do not capture the mouse")
+    p.add_argument("--no-config", action="store_true", help="ignore saved settings")
     p.add_argument("--menu", action="store_true", help="open the theme picker on start")
+    p.add_argument("--settings", action="store_true", help="open the settings panel on start")
     p.add_argument("--list", action="store_true", help="print theme names and exit")
     p.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
     args = p.parse_args()
-    if args.seed is not None:
-        random.seed(args.seed)
+    seed = args.seed if args.seed is not None else random.randrange(1_000_000)
+    random.seed(seed)
     if args.list:
         print("Themes:", ", ".join(THEME_NAMES))
+        print("Presets:", ", ".join(PRESETS))
         return
-    theme_name = args.theme.lower()
+    config = {} if args.no_config else load_settings()
+    theme_name = str(args.theme or config.get("theme") or "aurora").lower()
     if theme_name == "random":
         theme_idx = random.randrange(len(THEME_NAMES))
     elif theme_name in THEMES:
@@ -398,10 +501,17 @@ def main():
 
     theme = THEMES[THEME_NAMES[theme_idx]]
     fg_luts, bg_luts = build_luts(theme)
-    sim_speed = max(0.2, min(3.0, args.speed))
-    decay_rate = max(0.2, min(3.0, args.decay))
-    cluster = max(0.0, min(2.0, args.cluster))
-    target_dt = 1.0 / max(10, min(60, args.fps))
+    preset = PRESETS.get(args.preset) if args.preset else None
+    base_speed = preset["speed"] if preset else config.get("speed", 1.0)
+    base_decay = preset["decay"] if preset else config.get("decay", 1.0)
+    base_cluster = preset["cluster"] if preset else config.get("cluster", 1.0)
+    sim_speed = clamp_float(args.speed if args.speed is not None else base_speed, 0.2, 3.0, 1.0)
+    decay_rate = clamp_float(args.decay if args.decay is not None else base_decay, 0.2, 3.0, 1.0)
+    cluster = clamp_float(args.cluster if args.cluster is not None else base_cluster, 0.0, 2.0, 1.0)
+    target_fps = int(
+        clamp_float(args.fps if args.fps is not None else config.get("fps", 28), 10, 60, 28)
+    )
+    target_dt = 1.0 / target_fps
 
     running = True
 
@@ -494,7 +604,7 @@ def main():
         toast_msg = msg
         toast_until = time.monotonic() + seconds
 
-    def set_cluster(value):
+    def set_cluster(value, quiet=False):
         nonlocal cluster
         cluster = round(max(0.0, min(2.0, value)), 1)
         while len(colony_sites) > target_colonies():
@@ -503,8 +613,45 @@ def main():
             tips[:] = [tip for tip in tips if tip.colony != cid]
         if len(colony_sites) < target_colonies() and len(tips) < tip_limit():
             init_colony()
-        label = "loose" if cluster < 0.9 else ("tight" if cluster > 1.1 else "balanced")
-        show_toast(f"cluster {cluster:.1f} · {label}")
+        if not quiet:
+            label = "loose" if cluster < 0.9 else ("tight" if cluster > 1.1 else "balanced")
+            show_toast(f"cluster {cluster:.1f} · {label}")
+
+    def set_speed(value, quiet=False):
+        nonlocal sim_speed
+        sim_speed = round(max(0.2, min(3.0, value)), 2)
+        if not quiet:
+            show_toast(f"speed {sim_speed:.2f}×")
+
+    def set_decay(value, quiet=False):
+        nonlocal decay_rate
+        decay_rate = round(max(0.2, min(3.0, value)), 2)
+        if not quiet:
+            show_toast(f"decay {decay_rate:.2f}×")
+
+    def set_fps(value, quiet=False):
+        nonlocal target_fps, target_dt
+        target_fps = int(max(10, min(60, value)))
+        target_dt = 1.0 / target_fps
+        if not quiet:
+            show_toast(f"target {target_fps} fps")
+
+    def current_preset():
+        for name, data in PRESETS.items():
+            if (
+                abs(sim_speed - data["speed"]) < 0.005
+                and abs(decay_rate - data["decay"]) < 0.005
+                and abs(cluster - data["cluster"]) < 0.005
+            ):
+                return name
+        return "custom"
+
+    def apply_preset(name):
+        data = PRESETS[name]
+        set_speed(data["speed"], quiet=True)
+        set_decay(data["decay"], quiet=True)
+        set_cluster(data["cluster"], quiet=True)
+        show_toast(f"preset {name}")
 
     def splat(cx, cy, val, rad=1.2, tint=0, grow=False):
         x0, x1 = max(0, int(cx - rad)), min(w, int(cx + rad) + 1)
@@ -570,6 +717,8 @@ def main():
     menu = None
     menu_idx = theme_idx
     menu_theme = theme_idx
+    settings_idx = 0
+    settings_backup = None
 
     def set_theme(idx):
         nonlocal theme_idx, theme, fg_luts, bg_luts, prev_screen
@@ -578,20 +727,83 @@ def main():
         fg_luts, bg_luts = build_luts(theme)
         prev_screen = [None] * (cols * rows)
 
+    def snapshot_settings():
+        return (theme_idx, cluster, sim_speed, decay_rate, target_fps)
+
+    def restore_settings(snap):
+        set_theme(snap[0])
+        set_cluster(snap[1], quiet=True)
+        set_speed(snap[2], quiet=True)
+        set_decay(snap[3], quiet=True)
+        set_fps(snap[4], quiet=True)
+
+    def persist_settings():
+        data = {
+            "theme": THEME_NAMES[theme_idx],
+            "cluster": round(cluster, 1),
+            "speed": round(sim_speed, 2),
+            "decay": round(decay_rate, 2),
+            "fps": target_fps,
+            "preset": current_preset(),
+        }
+        show_toast("settings saved" if save_settings(data) else "could not save settings")
+
+    def save_snapshot():
+        """Write the current network to a PNG next to the working directory."""
+        rgb_luts = build_rgb_luts(theme)
+        scale = 4
+        stem = time.strftime("mycelium-%Y%m%d-%H%M%S")
+        path = os.path.join(os.getcwd(), stem + ".png")
+        suffix = 2
+        while os.path.exists(path):
+            path = os.path.join(os.getcwd(), f"{stem}-{suffix}.png")
+            suffix += 1
+
+        def rows():
+            for y in range(h):
+                row = bytearray()
+                offset = y * w
+                for x in range(w):
+                    value = field[offset + x]
+                    if value <= 8:
+                        r = g = b = 0
+                    else:
+                        r, g, b = rgb_luts[tints[offset + x]][value]
+                    row.extend((r, g, b) * scale)
+                for _ in range(scale):
+                    yield bytes(row)
+
+        try:
+            write_png(path, w * scale, h * scale, rows())
+        except OSError:
+            show_toast("snapshot failed")
+            return
+        show_toast(f"saved {os.path.basename(path)}", seconds=2.4)
+
     def open_menu(kind):
-        nonlocal menu, menu_idx, menu_theme
+        nonlocal menu, menu_idx, menu_theme, settings_idx, settings_backup
         menu = kind
         menu_idx = theme_idx
         menu_theme = theme_idx
+        if kind == "settings":
+            settings_idx = 0
+            settings_backup = snapshot_settings()
 
     def close_menu(apply):
-        nonlocal menu
+        nonlocal menu, settings_backup
         if menu is None:
             return
-        if apply and menu == "themes":
-            set_theme(menu_idx)
-        else:
-            set_theme(menu_theme)
+        if menu == "themes":
+            if apply:
+                set_theme(menu_idx)
+            else:
+                set_theme(menu_theme)
+        elif menu == "settings":
+            if apply:
+                persist_settings()
+            elif settings_backup is not None:
+                restore_settings(settings_backup)
+            settings_backup = None
         menu = None
 
     def menu_move(delta):
@@ -600,6 +812,43 @@ def main():
             return
         menu_idx = (menu_idx + delta) % len(THEME_NAMES)
         set_theme(menu_idx)
+
+    def settings_move(delta):
+        nonlocal settings_idx
+        settings_idx = (settings_idx + delta) % len(SETTINGS_ROWS)
+
+    def settings_value(row):
+        if row == "preset":
+            return current_preset()
+        if row == "theme":
+            return THEME_NAMES[theme_idx]
+        if row == "cluster":
+            label = "loose" if cluster < 0.9 else ("tight" if cluster > 1.1 else "balanced")
+            return f"{cluster:.1f}  {label}"
+        if row == "speed":
+            return f"{sim_speed:.2f}×"
+        if row == "decay":
+            return f"{decay_rate:.2f}×"
+        if row == "fps":
+            return str(target_fps)
+        return ""
+
+    def settings_adjust(row, delta):
+        if row == "preset":
+            names = list(PRESETS)
+            current = current_preset()
+            index = names.index(current) if current in names else 0
+            apply_preset(names[(index + delta) % len(names)])
+        elif row == "theme":
+            set_theme(theme_idx + delta)
+        elif row == "cluster":
+            set_cluster(cluster + delta * 0.1, quiet=True)
+        elif row == "speed":
+            set_speed(sim_speed + delta * 0.1, quiet=True)
+        elif row == "decay":
+            set_decay(decay_rate + delta * 0.1, quiet=True)
+        elif row == "fps":
+            set_fps(target_fps + delta * 2, quiet=True)
 
     def draw_overlay(out):
         if menu is None:
@@ -619,7 +868,7 @@ def main():
         def bright(color, factor=1.18):
             return tuple(min(255, int(v * factor)) for v in color)
 
-        inner = max(12, min(44, cols - 4))
+        inner = max(12, min(50, cols - 4))
         width = inner + 2
         left = max(1, (cols - width) // 2 + 1)
 
@@ -627,12 +876,18 @@ def main():
             entries = [(name, THEMES[name]) for name in THEME_NAMES]
             title = " Themes "
             hint = " ↑↓ choose   enter apply   esc cancel "
+        elif menu == "settings":
+            entries = [(row, settings_value(row)) for row in SETTINGS_ROWS]
+            title = " Settings "
+            hint = " ↑↓ row  ←→ change  enter save  esc cancel "
         else:
             entries = [
                 ("t / Tab", "theme picker"),
+                ("S", "settings panel"),
                 ("?", "this help"),
                 ("f", "food: rally the whole web"),
                 ("m", "sprout a mushroom"),
+                ("s", "save a PNG snapshot"),
                 ("c / Space", "next theme"),
                 ("← / →", "previous / next theme"),
                 ("[ / ]", "looser / tighter colonies"),
@@ -712,6 +967,19 @@ def main():
                         parts.append((" ", None))
                     parts.append(("●", dot))
                 box_row(r, parts, sel_bg if selected else menu_bg)
+            elif menu == "settings":
+                row_name, value = entry
+                selected = idx == settings_idx
+                marker = "▶ " if selected else "  "
+                label = row_name.ljust(10)
+                gap = max(1, inner - 2 - len(label) - len(value))
+                parts = [
+                    (marker, border if selected else hint_c),
+                    (label, border if selected else text_c),
+                    (" " * gap, None),
+                    (value, sel_c if selected else text_c),
+                ]
+                box_row(r, parts, sel_bg if selected else menu_bg)
             else:
                 key, desc = entry
                 parts = [
@@ -735,7 +1003,9 @@ def main():
             + "┘\x1b[0m"
         )
 
-    if args.menu:
+    if args.settings:
+        open_menu("settings")
+    elif args.menu:
         open_menu("themes")
 
     pending = b""
@@ -1153,6 +1423,8 @@ def main():
                     my = max(0, min(h - 1, (int(yb) - 1) * 2))
                     if menu == "themes" and btn in (64, 65):
                         menu_move(-1 if btn == 64 else 1)
+                    elif menu == "settings" and btn in (64, 65):
+                        settings_adjust(SETTINGS_ROWS[settings_idx], -1 if btn == 64 else 1)
                     elif menu is not None:
                         continue
                     elif btn == 0:
@@ -1174,6 +1446,15 @@ def main():
                             menu_move(1)
                         elif final == b"D":
                             menu_move(-1)
+                    elif menu == "settings":
+                        if final == b"A":
+                            settings_move(-1)
+                        elif final == b"B":
+                            settings_move(1)
+                        elif final == b"C":
+                            settings_adjust(SETTINGS_ROWS[settings_idx], 1)
+                        elif final == b"D":
+                            settings_adjust(SETTINGS_ROWS[settings_idx], -1)
                     elif menu is None:
                         if final == b"C":
                             set_theme(theme_idx + 1)
@@ -1204,6 +1485,25 @@ def main():
                         elif ch in (ord("j"), ord("J")):
                             menu_move(1)
                         continue
+                    if menu == "settings":
+                        if ch == 3:
+                            running = False
+                            break
+                        if ch in (27, ord("q"), ord("Q")):
+                            close_menu(False)
+                        elif ch in (13, 10):
+                            close_menu(True)
+                        elif ch in (ord("k"), ord("K")):
+                            settings_move(-1)
+                        elif ch in (ord("j"), ord("J")):
+                            settings_move(1)
+                        elif ch in (ord("h"), ord("H"), ord("-"), ord("_")):
+                            settings_adjust(SETTINGS_ROWS[settings_idx], -1)
+                        elif ch in (ord("l"), ord("L"), ord("+"), ord("=")):
+                            settings_adjust(SETTINGS_ROWS[settings_idx], 1)
+                        elif ch in (ord("r"), ord("R")):
+                            apply_preset("balanced")
+                        continue
                     if menu == "help":
                         if ch == 3:
                             running = False
@@ -1224,6 +1524,10 @@ def main():
                     if ch in (ord("q"), ord("Q"), 3):
                         running = False
                         break
+                    elif ch == ord("S"):
+                        open_menu("settings")
+                    elif ch == ord("s"):
+                        save_snapshot()
                     elif ch in (ord("t"), ord("T"), 9):
                         open_menu("themes")
                     elif ch in (ord("?"), ord("h"), ord("H")):
@@ -1255,9 +1559,9 @@ def main():
                     elif ch in (ord("p"), ord("P")):
                         paused = not paused
                     elif ch in (ord("+"), ord("=")):
-                        sim_speed = min(3.0, sim_speed + 0.25)
+                        set_speed(sim_speed + 0.25)
                     elif ch in (ord("-"), ord("_")):
-                        sim_speed = max(0.2, sim_speed - 0.25)
+                        set_speed(sim_speed - 0.25)
                 if not running:
                     break
 

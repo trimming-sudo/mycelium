@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mycelium-term"
-version = "2.5.1"
+version = "2.6.0"
 description = "Procedural living fungal network, bioluminescent pulses & fruiting bodies for the terminal"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -25,6 +25,18 @@ The old web slowly fades and a new colony takes over, so the picture never repea
 Made to be left running in a tmux pane or a tiling WM split, in the spirit of
 `cbonsai`, `pipes.sh` and `cmatrix`.
 
+## What's new in 2.6.0
+
+- **Settings panel.** Press `S` (or start with `--settings`) to tune theme,
+  colony spacing, speed, decay and frame rate without restarting. Changes are
+  previewed live; `Enter` saves them to `~/.config/mycelium/config.json`.
+- **Presets.** `--preset calm|balanced|bloom|chaos` sets speed, decay and
+  colony spacing in one go. The settings panel can switch presets too.
+- **PNG snapshots.** Press `s` to save the current network as a 4× upscaled
+  PNG in the working directory. No image library needed.
+- **Saved settings.** Your last saved theme and tuning are restored on the next
+  run; use `--no-config` to ignore them or any explicit flag to override them.
+
 ## What's new in 2.5.1
 
 - The Windows help overlay now hides mouse and wheel rows, which the native
@@ -75,6 +87,10 @@ See [CHANGELOG.md](CHANGELOG.md) for the full history.
   new spores germinate in the empty parts of the screen.
 - **12 color themes**, including Catppuccin, Tokyo Night, Nord, Gruvbox and
   Dracula, with a live preview menu.
+- **Presets and a settings panel.** Tune theme, spacing, speed, decay and FPS
+  live, save the result, and switch between calm, balanced, bloom and chaos.
+- **PNG snapshots.** Save the current frame as a wallpaper-sized image with a
+  single key press.
 - **Reproducible runs.** `--seed N` replays the same starting colony.
 - **Transparent background.** Dark cells are left empty, so terminal opacity and
   blur show through.
@@ -162,10 +178,13 @@ mycelium -s 1.5            # grow faster
 mycelium --decay 0.5       # old strands stay longer, the web gets denser
 mycelium --cluster 0.0     # colonies spread far apart
 mycelium --cluster 2.0     # colonies huddle together
+mycelium --preset chaos    # fast, dense, high decay
+mycelium --settings        # open the settings panel on start
 mycelium --fps 20          # lighter on the CPU
 mycelium --seed 42         # reproducible colony
 mycelium --no-mouse        # leave the mouse to the terminal
-mycelium --list            # print theme names
+mycelium --no-config       # ignore saved settings
+mycelium --list            # print theme and preset names
 ```
 
 | Option | Default | What it does |
@@ -174,11 +193,14 @@ mycelium --list            # print theme names
 | `-s`, `--speed X` | `1.0` | Growth speed, from 0.2 to 3.0 |
 | `--decay X` | `1.0` | How fast old strands fade, from 0.2 to 3.0 |
 | `--cluster X` | `1.0` | Colony spacing: 0.0 far apart, 2.0 huddled |
+| `--preset NAME` | | `calm`, `balanced`, `bloom` or `chaos` |
 | `--fps N` | `28` | Target frame rate, from 10 to 60 |
 | `--seed N` | random | Seed for a reproducible colony |
 | `--menu` | off | Open the theme picker on start |
+| `--settings` | off | Open the settings panel on start |
+| `--no-config` | off | Ignore settings saved in the config file |
 | `--no-mouse` | off | Do not capture the mouse |
-| `--list` | | Print theme names and exit |
+| `--list` | | Print theme and preset names and exit |
 | `-v`, `--version` | | Print the version and exit |
 
 ## Themes
@@ -202,16 +224,52 @@ Press `t` or `Tab` to open the picker. Every theme shows a few of its own
 colors, and moving through the list previews it live on the network behind the
 menu.
 
+## Presets, settings and snapshots
+
+The settings panel is the quickest way to find a look you like. Press `S` (or
+start with `mycelium --settings`) and use the arrow keys:
+
+| Row | What it changes |
+|---|---|
+| Preset | `calm`, `balanced`, `bloom`, `chaos` or `custom` |
+| Theme | any of the 12 palettes |
+| Cluster | colony spacing, 0.0 to 2.0 |
+| Speed | growth speed, 0.2 to 3.0 |
+| Decay | how quickly old strands fade, 0.2 to 3.0 |
+| FPS | target frame rate, 10 to 60 |
+
+`Enter` saves the current values to `~/.config/mycelium/config.json` and closes
+the panel. `Esc` closes it and restores what you had before opening it. Saved
+settings are loaded on the next start; explicit command-line flags always win.
+On Windows the file lives in `%APPDATA%\mycelium\config.json`.
+
+Presets are also available from the shell:
+
+```bash
+mycelium --preset calm      # slow, sparse, long-lived strands
+mycelium --preset balanced  # the defaults
+mycelium --preset bloom     # quicker growth, softer decay, tighter colonies
+mycelium --preset chaos     # fast, dense and short-lived
+```
+
+Press `s` at any time to save a snapshot. The current frame is written as a
+4× upscaled PNG (`mycelium-YYYYMMDD-HHMMSS.png`) in the working directory, so
+you can use it as a wallpaper or a preview image. The encoder is part of the
+single file and uses only `zlib` and `struct`.
+
 ## Controls
 
 | Key or mouse | Action |
 |---|---|
 | `t`, `Tab` | Open or close the theme picker |
+| `S` | Open or close the settings panel |
 | `?`, `h` | Open the help overlay |
-| `↑`, `↓`, `j`, `k` | Move in the theme picker |
-| `Enter`, `Space` | Apply the selected theme |
+| `↑`, `↓`, `j`, `k` | Move in the active menu |
+| `←`, `→`, `h`, `l` | Adjust the selected setting |
+| `Enter`, `Space` | Apply the selected theme or save settings |
 | `Esc` | Close a menu, or quit when no menu is open |
-| `←`, `→` | Previous or next theme |
+| `s` | Save the current frame as a PNG |
+| `←`, `→` | Previous or next theme when no menu is open |
 | `[`, `]` | Looser or tighter colonies (live) |
 | Left click | Drop food at the cursor and rally every tip to it |
 | Right click | Plant a new colony at the cursor |
@@ -262,6 +320,10 @@ transparent terminal.
   grows; the preview updates immediately.
 - Use `--cluster 0.3` for a few distant islands, or `--cluster 1.8` for a dense
   cluster. `[` and `]` change it without restarting.
+- Press `S` to open the settings panel and tune everything live. `Enter` saves
+  the result, so the next run starts with the same look.
+- Press `s` to save a PNG of the current frame; it makes a good wallpaper or
+  social preview.
 - It is pure Python. On a very large terminal, lower `--fps` if it uses too much
   CPU.
 
@@ -280,6 +342,10 @@ transparent terminal.
 - **The mouse does nothing on Windows.** That is expected: the native console
   does not expose mouse events. Use the keyboard, or run the Linux version in
   WSL2.
+- **Saved settings do not apply.** Check that the config file is writable:
+  `~/.config/mycelium/config.json` on Linux/macOS/WSL, or
+  `%APPDATA%\mycelium\config.json` on Windows. Use `--no-config` to start
+  without it.
 
 ## Development
 

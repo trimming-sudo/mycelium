@@ -1,6 +1,6 @@
 pkgbase = mycelium-term
 	pkgdesc = A living, glowing fungal network that grows in your terminal
-	pkgver = 2.5.1
+	pkgver = 2.6.0
 	pkgrel = 1
 	url = https://github.com/trimming-sudo/mycelium
 	arch = any
@@ -9,7 +9,7 @@ pkgbase = mycelium-term
 	makedepends = python-installer
 	makedepends = python-wheel
 	depends = python
-	source = mycelium_term-2.5.1.tar.gz::https://github.com/trimming-sudo/mycelium/releases/download/v2.5.1/mycelium_term-2.5.1.tar.gz
-	sha256sums = 090bf073fbcdc05bcac44c2f30326cf2935fafda8bc9331f976dab5f475d0f31
+	source = mycelium_term-2.6.0.tar.gz::https://github.com/trimming-sudo/mycelium/releases/download/v2.6.0/mycelium_term-2.6.0.tar.gz
+	sha256sums = 83ef96ff9fb1f91c59f1503209c07559f7e7c336739827cb6d0ae9a82e02fc9b
 
 pkgname = mycelium-term

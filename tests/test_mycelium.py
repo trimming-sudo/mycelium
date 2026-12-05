@@ -159,13 +159,20 @@ class ClusterTests(unittest.TestCase):
 
 class CliTests(unittest.TestCase):
     def run_cli(self, *args):
-        return subprocess.run(
-            [sys.executable, str(SCRIPT), *args],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ)
+            env["XDG_CONFIG_HOME"] = tmp
+            env["APPDATA"] = tmp
+            return subprocess.run(
+                [sys.executable, str(SCRIPT), *args],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+                env=env,
+            )
 
     def test_list(self):
         result = self.run_cli("--list")
@@ -197,6 +204,16 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertIn("aurora", result.stdout)
 
+    def test_preset_option(self):
+        result = self.run_cli("--preset", "chaos", "--list")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("chaos", result.stdout)
+
+    def test_settings_and_no_config_options(self):
+        result = self.run_cli("--settings", "--no-config", "--list")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("Presets:", result.stdout)
+
     @unittest.skipUnless(os.name == "posix", "needs a POSIX terminal")
     def test_theme_names_are_case_insensitive(self):
         result = self.run_cli("--theme", "PANDORA")
@@ -213,3 +230,58 @@ class CliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SnapshotTests(unittest.TestCase):
+    def test_write_png_header_and_dimensions(self):
+        import struct
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "snapshot.png")
+            rows = [
+                bytes([255, 0, 0, 0, 255, 0]),
+                bytes([0, 0, 255, 255, 255, 255]),
+            ]
+            mycelium.write_png(path, 2, 2, rows)
+            data = Path(path).read_bytes()
+        self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(data[12:16], b"IHDR")
+        self.assertEqual(struct.unpack(">II", data[16:24]), (2, 2))
+        self.assertEqual(data[-8:-4], b"IEND")
+
+
+class SettingsTests(unittest.TestCase):
+    def test_presets_are_complete(self):
+        self.assertEqual(set(mycelium.PRESETS), {"calm", "balanced", "bloom", "chaos"})
+        for name, preset in mycelium.PRESETS.items():
+            with self.subTest(preset=name):
+                self.assertEqual(set(preset), {"speed", "decay", "cluster"})
+                self.assertTrue(0.2 <= preset["speed"] <= 3.0)
+                self.assertTrue(0.2 <= preset["decay"] <= 3.0)
+                self.assertTrue(0.0 <= preset["cluster"] <= 2.0)
+
+    def test_clamp_float(self):
+        self.assertEqual(mycelium.clamp_float("2.5", 0.0, 2.0, 1.0), 2.0)
+        self.assertEqual(mycelium.clamp_float("bad", 0.2, 3.0, 1.0), 1.0)
+        self.assertEqual(mycelium.clamp_float(None, 10, 60, 28), 28)
+        self.assertEqual(mycelium.clamp_float("nan", 0.0, 2.0, 1.0), 1.0)
+
+    def test_settings_roundtrip_and_broken_json(self):
+        import tempfile
+
+        old = os.environ.get("XDG_CONFIG_HOME")
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["XDG_CONFIG_HOME"] = tmp
+            try:
+                self.assertEqual(mycelium.load_settings(), {})
+                data = {"theme": "nord", "cluster": 1.4, "speed": 1.2, "fps": 30}
+                self.assertTrue(mycelium.save_settings(data))
+                self.assertEqual(mycelium.load_settings(), data)
+                (mycelium.config_dir() / "config.json").write_text("{not json")
+                self.assertEqual(mycelium.load_settings(), {})
+            finally:
+                if old is None:
+                    os.environ.pop("XDG_CONFIG_HOME", None)
+                else:
+                    os.environ["XDG_CONFIG_HOME"] = old
