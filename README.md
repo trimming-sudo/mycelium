@@ -109,7 +109,8 @@ yay -S mycelium-term-git    # latest main
 ```
 
 The AUR package is named `mycelium-term` because `mycelium` is already taken by
-an unrelated project. To build the current checkout locally with yay:
+an unrelated project. If the package is not in your AUR mirror yet, build the
+current checkout directly with yay:
 
 ```bash
 git clone https://github.com/trimming-sudo/mycelium.git
