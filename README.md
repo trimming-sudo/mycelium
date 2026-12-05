@@ -25,6 +25,11 @@ The old web slowly fades and a new colony takes over, so the picture never repea
 Made to be left running in a tmux pane or a tiling WM split, in the spirit of
 `cbonsai`, `pipes.sh` and `cmatrix`.
 
+## What's new in 2.5.1
+
+- The Windows help overlay now hides mouse and wheel rows, which the native
+  console cannot deliver, and points at WSL for mouse support.
+
 ## What's new in 2.5.0
 
 - **Adjustable colony spacing.** `--cluster X` goes from `0.0` (colonies far

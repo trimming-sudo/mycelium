@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mycelium — living fungal network, fruiting bodies & bioluminescent pulses."""
 
-__version__ = "2.5.0"
+__version__ = "2.5.1"
 
 import argparse
 import math
@@ -639,10 +639,13 @@ def main():
                 ("n / r", "new world"),
                 ("+ / -", "speed up / slow down"),
                 ("p", "pause"),
-                ("mouse", "left: food, right: colony"),
-                ("wheel", "change theme"),
-                ("q / Esc", "quit"),
             ]
+            if IS_WINDOWS:
+                entries.append(("mouse", "keyboard only; WSL for mouse"))
+            else:
+                entries.append(("mouse", "left: food, right: colony"))
+                entries.append(("wheel", "change theme"))
+            entries.append(("q / Esc", "quit"))
             title = " Controls "
             hint = " ? or esc to close "
 

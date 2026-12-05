@@ -37,3 +37,9 @@ htmlcov/
 # OS files
 .DS_Store
 Thumbs.db
+
+# AUR build artifacts
+packaging/aur/**/src/
+packaging/aur/**/pkg/
+packaging/aur/**/*.tar.gz
+packaging/aur/**/*.pkg.tar.*

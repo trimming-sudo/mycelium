@@ -1,6 +1,6 @@
 # Maintainer: trimming-sudo <trimming-sudo@users.noreply.github.com>
 pkgname=mycelium-term
-pkgver=2.5.0
+pkgver=2.5.1
 pkgrel=1
 pkgdesc="A living, glowing fungal network that grows in your terminal"
 arch=('any')
@@ -9,7 +9,7 @@ license=('MIT')
 depends=('python')
 makedepends=('python-build' 'python-installer' 'python-wheel')
 source=("mycelium_term-$pkgver.tar.gz::$url/releases/download/v$pkgver/mycelium_term-$pkgver.tar.gz")
-sha256sums=('db4b4c6aeb32ae1afd3d6261eaa668ebadb9c875353d15711936ceb309a855aa')
+sha256sums=('090bf073fbcdc05bcac44c2f30326cf2935fafda8bc9331f976dab5f475d0f31')
 
 build() {
   cd "mycelium_term-$pkgver"

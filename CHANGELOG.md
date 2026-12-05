@@ -4,6 +4,14 @@ All notable changes to mycelium are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.5.1] - 2026-12-05
+
+### Fixed
+
+- The Windows help overlay no longer advertises mouse and wheel actions that
+  the native console cannot deliver; it points at WSL for mouse support
+  instead.
+
 ## [2.5.0] - 2026-12-05
 
 ### Added
@@ -123,6 +131,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Mouse controls, keyboard controls, transparent background and 24-bit color.
 - Packaging metadata, unit tests, CI and documentation.
 
+[2.5.1]: https://github.com/trimming-sudo/mycelium/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/trimming-sudo/mycelium/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/trimming-sudo/mycelium/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/trimming-sudo/mycelium/compare/v2.2.0...v2.3.0

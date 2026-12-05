@@ -50,7 +50,7 @@ cd mycelium-term
 cp /path/to/mycelium/packaging/aur/mycelium-term/PKGBUILD .
 makepkg --printsrcinfo > .SRCINFO
 git add PKGBUILD .SRCINFO
-git commit -m "mycelium-term 2.5.0"
+git commit -m "mycelium-term 2.5.1"
 git push
 ```
 
@@ -61,16 +61,16 @@ Repeat the same steps in a second checkout for `mycelium-term-git`.
 The stable `PKGBUILD` points at:
 
 ```
-https://github.com/trimming-sudo/mycelium/releases/download/v2.5.0/mycelium_term-2.5.0.tar.gz
+https://github.com/trimming-sudo/mycelium/releases/download/v2.5.1/mycelium_term-2.5.1.tar.gz
 ```
 
 After the release asset is uploaded, compute its hash and put it in
 `sha256sums`:
 
 ```bash
-curl -L -o mycelium_term-2.5.0.tar.gz \
-  https://github.com/trimming-sudo/mycelium/releases/download/v2.5.0/mycelium_term-2.5.0.tar.gz
-sha256sum mycelium_term-2.5.0.tar.gz
+curl -L -o mycelium_term-2.5.1.tar.gz \
+  https://github.com/trimming-sudo/mycelium/releases/download/v2.5.1/mycelium_term-2.5.1.tar.gz
+sha256sum mycelium_term-2.5.1.tar.gz
 ```
 
 Then regenerate `.SRCINFO`:
